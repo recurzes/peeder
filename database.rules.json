@@ -1,0 +1,184 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "users": {
+      ".indexOn": ["boundDeviceId"],
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": false,
+        "email": {
+          ".write": "auth != null && auth.uid === $uid",
+          ".validate": "newData.isString() && newData.val().length > 0"
+        },
+        "fcmToken": {
+          ".write": "auth != null && auth.uid === $uid",
+          ".validate": "newData.isString()"
+        },
+        "boundDeviceId": {
+          ".write": false
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "devices": {
+      "$deviceId": {
+        ".read": "auth != null && (root.child('users').child(auth.uid).child('boundDeviceId').val() === $deviceId || root.child('devices').child($deviceId).child('meta').child('deviceUid').val() === auth.uid)",
+        ".write": false,
+        "meta": {
+          ".write": false
+        },
+        "desired_config": {
+          ".write": "auth != null && root.child('users').child(auth.uid).child('boundDeviceId').val() === $deviceId",
+          "schedules": {
+            "$slotIndex": {
+              "id": {
+                ".validate": "newData.isString() && newData.val().length > 0"
+              },
+              "hour": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 23 && newData.val() % 1 === 0"
+              },
+              "minute": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 59 && newData.val() % 1 === 0"
+              },
+              "enabled": {
+                ".validate": "newData.isBoolean()"
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          },
+          "portionSteps": {
+            ".validate": "newData.isNumber() && newData.val() >= 2048 && newData.val() <= 10240 && newData.val() % 1 === 0"
+          },
+          "autoWaterEnabled": {
+            ".validate": "newData.isBoolean()"
+          },
+          "updatedAt": {
+            ".validate": "newData.isNumber() && newData.val() > 0"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "commands": {
+          ".write": false,
+          "manualFeed": {
+            ".write": "auth != null && root.child('users').child(auth.uid).child('boundDeviceId').val() === $deviceId",
+            "commandId": {
+              ".validate": "newData.isString() && newData.val().length > 0"
+            },
+            "type": {
+              ".validate": "newData.isString() && newData.val() === 'MANUAL_FEED'"
+            },
+            "createdAt": {
+              ".validate": "newData.isNumber() && newData.val() > 0"
+            },
+            "$other": {
+              ".validate": false
+            }
+          },
+          "silenceAlarm": {
+            ".write": "auth != null && root.child('users').child(auth.uid).child('boundDeviceId').val() === $deviceId",
+            "commandId": {
+              ".validate": "newData.isString() && newData.val().length > 0"
+            },
+            "type": {
+              ".validate": "newData.isString() && newData.val() === 'SILENCE_ALARM'"
+            },
+            "createdAt": {
+              ".validate": "newData.isNumber() && newData.val() > 0"
+            },
+            "$other": {
+              ".validate": false
+            }
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "reported_state": {
+          ".write": "auth != null && root.child('devices').child($deviceId).child('meta').child('deviceUid').val() === auth.uid",
+          "configSyncedAt": {
+            ".validate": "newData.isNumber() && newData.val() >= 0"
+          },
+          "rtcTimeIso": {
+            ".validate": "newData.isString() && newData.val().length > 0"
+          },
+          "motorBusy": {
+            ".validate": "newData.isBoolean()"
+          },
+          "lastCommand": {
+            "commandId": {
+              ".validate": "newData.isString() && newData.val().length > 0"
+            },
+            "status": {
+              ".validate": "newData.isString() && (newData.val() === 'EXECUTED' || newData.val() === 'EXPIRED')"
+            },
+            "$other": {
+              ".validate": false
+            }
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "telemetry": {
+          ".write": "auth != null && root.child('devices').child($deviceId).child('meta').child('deviceUid').val() === auth.uid",
+          "isOnline": {
+            ".validate": "newData.isBoolean()"
+          },
+          "lastSeenAt": {
+            ".validate": "newData.isNumber() && newData.val() >= 0"
+          },
+          "foodLevelPct": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100"
+          },
+          "foodDistanceCm": {
+            ".validate": "newData.isNumber() && newData.val() >= 0"
+          },
+          "waterState": {
+            ".validate": "newData.isString() && (newData.val() === 'OK' || newData.val() === 'LOW' || newData.val() === 'REFILLING' || newData.val() === 'FAULT')"
+          },
+          "waterRawAdc": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 4095 && newData.val() % 1 === 0"
+          },
+          "tiltAlertActive": {
+            ".validate": "newData.isBoolean()"
+          },
+          "buzzerActive": {
+            ".validate": "newData.isBoolean()"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "logs": {
+          ".indexOn": ["timestamp"],
+          ".write": "auth != null && root.child('devices').child($deviceId).child('meta').child('deviceUid').val() === auth.uid",
+          "$logId": {
+            "type": {
+              ".validate": "newData.isString() && (newData.val() === 'FEED_SCHEDULED' || newData.val() === 'FEED_MANUAL' || newData.val() === 'WATER_REFILLED' || newData.val() === 'ALERT_TILT' || newData.val() === 'ALERT_LOW_FOOD' || newData.val() === 'ALERT_VALVE_TIMEOUT')"
+            },
+            "message": {
+              ".validate": "newData.isString() && newData.val().length > 0"
+            },
+            "timestamp": {
+              ".validate": "newData.isNumber() && newData.val() > 0"
+            },
+            "$other": {
+              ".validate": false
+            }
+          }
+        }
+      }
+    },
+    "alert_cooldowns": {
+      ".read": false,
+      ".write": false
+    }
+  }
+}

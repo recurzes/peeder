@@ -1,0 +1,85 @@
+{
+  "users": {
+    "REPLACE_WITH_OWNER_UID": {
+      "email": "owner@peeder.test",
+      "fcmToken": "",
+      "boundDeviceId": "feeder-001"
+    }
+  },
+  "devices": {
+    "feeder-001": {
+      "meta": {
+        "name": "Living Room Feeder",
+        "firmwareVersion": "1.0.0",
+        "deviceUid": "REPLACE_WITH_DEVICE_UID"
+      },
+      "desired_config": {
+        "schedules": [
+          {
+            "id": "slot-1",
+            "hour": 8,
+            "minute": 0,
+            "enabled": true
+          },
+          {
+            "id": "slot-2",
+            "hour": 18,
+            "minute": 0,
+            "enabled": true
+          }
+        ],
+        "portionSteps": 2048,
+        "autoWaterEnabled": true,
+        "updatedAt": 1734150000000
+      },
+      "reported_state": {
+        "configSyncedAt": 1734150000000,
+        "rtcTimeIso": "2026-12-14T08:00:00",
+        "motorBusy": false,
+        "lastCommand": {
+          "commandId": "cmd-000",
+          "status": "EXECUTED"
+        }
+      },
+      "commands": {
+        "manualFeed": {
+          "commandId": "cmd-000",
+          "type": "MANUAL_FEED",
+          "createdAt": 1734150000000
+        },
+        "silenceAlarm": {
+          "commandId": "cmd-001",
+          "type": "SILENCE_ALARM",
+          "createdAt": 1734150000000
+        }
+      },
+      "telemetry": {
+        "isOnline": true,
+        "lastSeenAt": 1734150000000,
+        "foodLevelPct": 85,
+        "foodDistanceCm": 6.5,
+        "waterState": "OK",
+        "waterRawAdc": 2400,
+        "tiltAlertActive": false,
+        "buzzerActive": false
+      },
+      "logs": {
+        "log-001": {
+          "type": "FEED_SCHEDULED",
+          "message": "Dispensed 1 portion",
+          "timestamp": 1734150000000
+        },
+        "log-002": {
+          "type": "WATER_REFILLED",
+          "message": "Water bowl refilled to OK",
+          "timestamp": 1734153600000
+        },
+        "log-003": {
+          "type": "FEED_MANUAL",
+          "message": "Manual feed dispensed 1 portion",
+          "timestamp": 1734157200000
+        }
+      }
+    }
+  }
+}
