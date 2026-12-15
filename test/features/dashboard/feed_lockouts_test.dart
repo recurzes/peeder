@@ -344,5 +344,50 @@ void main() {
         findsWidgets,
       );
     });
+
+    testWidgets(
+      'ignores stale unrelated lastCommand IDs and cancels timer cleanly on dispose',
+      (WidgetTester tester) async {
+        final commands = _FakeCommandRepository();
+        final reportedController = StreamController<ReportedState?>.broadcast();
+        addTearDown(() => unawaited(reportedController.close()));
+
+        await tester.pumpWidget(
+          _wrapDashboard(
+            commandRepository: commands,
+            telemetryStream: Stream<Telemetry?>.value(onlineTelemetry),
+            reportedStateStream: () async* {
+              yield const ReportedState(configSyncedAt: 1734150000000);
+              yield* reportedController.stream;
+            }(),
+            fixedNowMs: nowMs,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.scrollUntilVisible(find.text('Feed now'), 200);
+        await tester.tap(find.text('Feed now'));
+        await tester.pump();
+        expect(find.text('Dispensing…'), findsOneWidget);
+
+        // Stale EXECUTED from a previous commandId must NOT unlock the current command.
+        reportedController.add(
+          const ReportedState(
+            configSyncedAt: 1734150000000,
+            motorBusy: false,
+            lastCommand: LastCommandResult(
+              commandId: 'older-command-id',
+              status: CommandStatus.executed,
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.text('Dispensing…'), findsOneWidget);
+
+        // Unmount the tree while the 35s timer is active -> no pending timer error.
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
   });
 }

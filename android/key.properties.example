@@ -1,0 +1,12 @@
+# Copy this file to `android/key.properties` (which is gitignored) and fill in
+# your private release upload keystore credentials. NEVER commit `key.properties`
+# or any `.jks` / `.keystore` file!
+#
+# Generate a keystore outside the repository (e.g. ~/.android/peeder-release.jks):
+#   keytool -genkey -v -keystore ~/.android/peeder-release.jks \
+#     -keyalg RSA -keysize 2048 -validity 10000 -alias peeder
+
+storePassword=REPLACE_WITH_STORE_PASSWORD
+keyPassword=REPLACE_WITH_KEY_PASSWORD
+keyAlias=peeder
+storeFile=/absolute/path/to/peeder-release.jks
