@@ -12,6 +12,9 @@ import 'package:peeder/features/auth/data/user_profile_repository.dart';
 import 'package:peeder/features/auth/providers/auth_providers.dart';
 import 'package:peeder/features/dashboard/domain/telemetry.dart';
 import 'package:peeder/features/dashboard/providers/telemetry_providers.dart';
+import 'package:peeder/features/schedule/domain/feeder_config.dart';
+import 'package:peeder/features/schedule/domain/reported_state.dart';
+import 'package:peeder/features/schedule/providers/config_providers.dart';
 
 class _FakeUser implements User {
   _FakeUser({required this.uid, this.email});
@@ -164,6 +167,12 @@ void main() {
                 ),
               ),
               serverTimeOffsetProvider.overrideWith((ref) => Stream<int>.value(0)),
+              desiredConfigProvider.overrideWith(
+                (ref) => Stream<FeederConfig>.value(FeederConfig.defaults()),
+              ),
+              reportedStateProvider.overrideWith(
+                (ref) => Stream<ReportedState?>.value(null),
+              ),
             ],
             child: const PeederApp(),
           ),
@@ -257,6 +266,12 @@ void main() {
                 ),
               ),
               serverTimeOffsetProvider.overrideWith((ref) => Stream<int>.value(0)),
+              desiredConfigProvider.overrideWith(
+                (ref) => Stream<FeederConfig>.value(FeederConfig.defaults()),
+              ),
+              reportedStateProvider.overrideWith(
+                (ref) => Stream<ReportedState?>.value(null),
+              ),
             ],
             child: const PeederApp(),
           ),
@@ -342,6 +357,12 @@ void main() {
                 ),
               ),
               serverTimeOffsetProvider.overrideWith((ref) => Stream<int>.value(0)),
+              desiredConfigProvider.overrideWith(
+                (ref) => Stream<FeederConfig>.value(FeederConfig.defaults()),
+              ),
+              reportedStateProvider.overrideWith(
+                (ref) => Stream<ReportedState?>.value(null),
+              ),
             ],
             child: const PeederApp(),
           ),
@@ -400,6 +421,12 @@ void main() {
               ),
             ),
             serverTimeOffsetProvider.overrideWith((ref) => Stream<int>.value(0)),
+            desiredConfigProvider.overrideWith(
+              (ref) => Stream<FeederConfig>.value(FeederConfig.defaults()),
+            ),
+            reportedStateProvider.overrideWith(
+              (ref) => Stream<ReportedState?>.value(null),
+            ),
           ],
         );
         addTearDown(container.dispose);
@@ -420,7 +447,7 @@ void main() {
         await tester.tap(find.text('Schedule'));
         await tester.pumpAndSettle();
         expect(container.read(selectedTabProvider), AppTabIndex.schedule);
-        expect(find.text('Feeding Schedule & Settings'), findsOneWidget);
+        expect(find.text('Feeding times'), findsOneWidget);
 
         // Switch to History tab.
         await tester.tap(find.text('History'));
