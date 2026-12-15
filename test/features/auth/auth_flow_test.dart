@@ -10,6 +10,8 @@ import 'package:peeder/core/widgets/app_shell.dart';
 import 'package:peeder/features/auth/data/auth_repository.dart';
 import 'package:peeder/features/auth/data/user_profile_repository.dart';
 import 'package:peeder/features/auth/providers/auth_providers.dart';
+import 'package:peeder/features/dashboard/domain/telemetry.dart';
+import 'package:peeder/features/dashboard/providers/telemetry_providers.dart';
 
 class _FakeUser implements User {
   _FakeUser({required this.uid, this.email});
@@ -151,6 +153,17 @@ void main() {
             overrides: [
               authRepositoryProvider.overrideWithValue(fakeAuth),
               userProfileRepositoryProvider.overrideWithValue(fakeProfiles),
+              telemetryProvider.overrideWith(
+                (ref) => Stream<Telemetry?>.value(
+                  Telemetry(
+                    isOnline: true,
+                    lastSeenAt: DateTime.now().millisecondsSinceEpoch,
+                    foodLevelPct: 82,
+                    waterState: WaterState.ok,
+                  ),
+                ),
+              ),
+              serverTimeOffsetProvider.overrideWith((ref) => Stream<int>.value(0)),
             ],
             child: const PeederApp(),
           ),
@@ -212,8 +225,8 @@ void main() {
         completer.complete(_FakeUserCredential(user));
         await tester.pumpAndSettle();
 
-        expect(find.text('Feeder Dashboard'), findsOneWidget);
-        expect(find.text('Linked: feeder-001'), findsOneWidget);
+        expect(find.text('Food in hopper'), findsOneWidget);
+        expect(find.text('feeder-001'), findsOneWidget);
       },
     );
 
@@ -233,6 +246,17 @@ void main() {
             overrides: [
               authRepositoryProvider.overrideWithValue(fakeAuth),
               userProfileRepositoryProvider.overrideWithValue(fakeProfiles),
+              telemetryProvider.overrideWith(
+                (ref) => Stream<Telemetry?>.value(
+                  Telemetry(
+                    isOnline: true,
+                    lastSeenAt: DateTime.now().millisecondsSinceEpoch,
+                    foodLevelPct: 82,
+                    waterState: WaterState.ok,
+                  ),
+                ),
+              ),
+              serverTimeOffsetProvider.overrideWith((ref) => Stream<int>.value(0)),
             ],
             child: const PeederApp(),
           ),
@@ -307,6 +331,17 @@ void main() {
             overrides: [
               authRepositoryProvider.overrideWithValue(fakeAuth),
               userProfileRepositoryProvider.overrideWithValue(fakeProfiles),
+              telemetryProvider.overrideWith(
+                (ref) => Stream<Telemetry?>.value(
+                  Telemetry(
+                    isOnline: true,
+                    lastSeenAt: DateTime.now().millisecondsSinceEpoch,
+                    foodLevelPct: 82,
+                    waterState: WaterState.ok,
+                  ),
+                ),
+              ),
+              serverTimeOffsetProvider.overrideWith((ref) => Stream<int>.value(0)),
             ],
             child: const PeederApp(),
           ),
@@ -333,8 +368,8 @@ void main() {
         fakeProfiles.boundDeviceController.add('feeder-001');
         await tester.pumpAndSettle();
 
-        expect(find.text('Feeder Dashboard'), findsOneWidget);
-        expect(find.text('Linked: feeder-001'), findsOneWidget);
+        expect(find.text('Food in hopper'), findsOneWidget);
+        expect(find.text('feeder-001'), findsOneWidget);
       },
     );
 
@@ -354,6 +389,17 @@ void main() {
           overrides: [
             authRepositoryProvider.overrideWithValue(fakeAuth),
             userProfileRepositoryProvider.overrideWithValue(fakeProfiles),
+            telemetryProvider.overrideWith(
+              (ref) => Stream<Telemetry?>.value(
+                Telemetry(
+                  isOnline: true,
+                  lastSeenAt: DateTime.now().millisecondsSinceEpoch,
+                  foodLevelPct: 82,
+                  waterState: WaterState.ok,
+                ),
+              ),
+            ),
+            serverTimeOffsetProvider.overrideWith((ref) => Stream<int>.value(0)),
           ],
         );
         addTearDown(container.dispose);
@@ -368,7 +414,7 @@ void main() {
 
         // Starts on Home tab.
         expect(container.read(selectedTabProvider), AppTabIndex.home);
-        expect(find.text('Feeder Dashboard'), findsOneWidget);
+        expect(find.text('Food in hopper'), findsOneWidget);
 
         // Switch to Schedule tab.
         await tester.tap(find.text('Schedule'));
@@ -385,7 +431,7 @@ void main() {
         // Programmatic tab switch (used by Phase 7 notification taps).
         container.read(selectedTabProvider.notifier).setTab(AppTabIndex.home);
         await tester.pumpAndSettle();
-        expect(find.text('Feeder Dashboard'), findsOneWidget);
+        expect(find.text('Food in hopper'), findsOneWidget);
 
         // Sign out returns cleanly to SignInScreen.
         await tester.tap(find.byTooltip('Sign out'));
