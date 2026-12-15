@@ -35,6 +35,12 @@ class _FakeCommandRepository implements CommandRepository {
     generatedIds.add(id);
     return id;
   }
+
+  @override
+  Future<String> sendSilenceAlarm(String deviceId) async {
+    _counter++;
+    return 'silence-test-$_counter';
+  }
 }
 
 Widget _wrapDashboard({

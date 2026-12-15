@@ -12,6 +12,8 @@ import 'package:peeder/features/auth/data/user_profile_repository.dart';
 import 'package:peeder/features/auth/providers/auth_providers.dart';
 import 'package:peeder/features/dashboard/domain/telemetry.dart';
 import 'package:peeder/features/dashboard/providers/telemetry_providers.dart';
+import 'package:peeder/features/history/domain/activity_log.dart';
+import 'package:peeder/features/history/providers/history_providers.dart';
 import 'package:peeder/features/schedule/domain/feeder_config.dart';
 import 'package:peeder/features/schedule/domain/reported_state.dart';
 import 'package:peeder/features/schedule/providers/config_providers.dart';
@@ -173,6 +175,9 @@ void main() {
               reportedStateProvider.overrideWith(
                 (ref) => Stream<ReportedState?>.value(null),
               ),
+              activityLogsProvider.overrideWith(
+                (ref) => Stream<List<ActivityLog>>.value(const <ActivityLog>[]),
+              ),
             ],
             child: const PeederApp(),
           ),
@@ -272,6 +277,9 @@ void main() {
               reportedStateProvider.overrideWith(
                 (ref) => Stream<ReportedState?>.value(null),
               ),
+              activityLogsProvider.overrideWith(
+                (ref) => Stream<List<ActivityLog>>.value(const <ActivityLog>[]),
+              ),
             ],
             child: const PeederApp(),
           ),
@@ -363,6 +371,9 @@ void main() {
               reportedStateProvider.overrideWith(
                 (ref) => Stream<ReportedState?>.value(null),
               ),
+              activityLogsProvider.overrideWith(
+                (ref) => Stream<List<ActivityLog>>.value(const <ActivityLog>[]),
+              ),
             ],
             child: const PeederApp(),
           ),
@@ -427,6 +438,9 @@ void main() {
             reportedStateProvider.overrideWith(
               (ref) => Stream<ReportedState?>.value(null),
             ),
+            activityLogsProvider.overrideWith(
+              (ref) => Stream<List<ActivityLog>>.value(const <ActivityLog>[]),
+            ),
           ],
         );
         addTearDown(container.dispose);
@@ -453,7 +467,7 @@ void main() {
         await tester.tap(find.text('History'));
         await tester.pumpAndSettle();
         expect(container.read(selectedTabProvider), AppTabIndex.history);
-        expect(find.text('Activity History'), findsOneWidget);
+        expect(find.text('No activity recorded yet'), findsOneWidget);
 
         // Programmatic tab switch (used by Phase 7 notification taps).
         container.read(selectedTabProvider.notifier).setTab(AppTabIndex.home);

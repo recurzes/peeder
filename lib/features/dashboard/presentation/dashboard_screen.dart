@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/widgets/alert_banner.dart';
 import '../../../core/widgets/async_state_views.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../auth/data/auth_error_mapper.dart';
@@ -13,6 +14,8 @@ import '../providers/telemetry_providers.dart';
 import 'widgets/feed_now_button.dart';
 import 'widgets/food_gauge_card.dart';
 import 'widgets/offline_banner.dart';
+import 'widgets/silence_alarm_button.dart';
+import 'widgets/water_fault_footer.dart';
 import 'widgets/water_status_card.dart';
 
 /// Home Dashboard displaying live feeder telemetry, presence/offline status,
@@ -113,12 +116,29 @@ class _DashboardBody extends ConsumerWidget {
           const OfflineBanner(),
           const SizedBox(height: AppSpacing.md),
         ],
+        if (telemetry.tiltAlertActive) ...[
+          const AlertBanner(
+            tone: AlertBannerTone.danger,
+            icon: Icons.warning_amber_rounded,
+            title: 'Feeder tipped over',
+            message:
+                'The buzzer is sounding. Set the feeder upright, then silence it.',
+          ),
+          const SizedBox(height: AppSpacing.md),
+        ],
+        if (telemetry.buzzerActive) ...[
+          const SilenceAlarmButton(),
+          const SizedBox(height: AppSpacing.md),
+        ],
         FoodGaugeCard(foodLevelPct: telemetry.foodLevelPct),
         const SizedBox(height: AppSpacing.md),
         WaterStatusCard(
           waterState: telemetry.waterState,
           autoWaterEnabled: autoWaterEnabled,
           motorBusy: motorBusy,
+          footer: telemetry.waterState == WaterState.fault
+              ? const WaterFaultFooter()
+              : null,
         ),
         const SizedBox(height: AppSpacing.lg),
         const FeedNowButton(),
