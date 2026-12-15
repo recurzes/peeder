@@ -52,4 +52,20 @@ class CommandRepository {
     await _database.ref(RtdbPaths.manualFeedCommand(deviceId)).set(payload);
     return commandId;
   }
+
+  /// Sends a one-shot `SILENCE_ALARM` command to
+  /// `/devices/{deviceId}/commands/silenceAlarm` with a unique `commandId` and
+  /// server-generated `createdAt` (`ServerValue.timestamp`), returning the
+  /// generated `commandId`.
+  Future<String> sendSilenceAlarm(String deviceId) async {
+    final commandId = _idGenerator();
+    final payload = <String, Object?>{
+      'commandId': commandId,
+      'type': silenceAlarmType,
+      'createdAt': ServerValue.timestamp,
+    };
+
+    await _database.ref(RtdbPaths.silenceAlarmCommand(deviceId)).set(payload);
+    return commandId;
+  }
 }

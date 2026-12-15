@@ -80,7 +80,9 @@ const state = {
   motorBusy: false,
   configSyncedAt: null,
   syncedConfig: null,
+  waterFaultResetSynced: false,
   lastHandledManualFeedId: null,
+  lastHandledSilenceAlarmId: null,
   lastCommand: null,
 };
 
@@ -117,6 +119,7 @@ const isOnlineRef = ref(db, `devices/${deviceId}/telemetry/isOnline`);
 const desiredConfigRef = ref(db, `devices/${deviceId}/desired_config`);
 const reportedStateRef = ref(db, `devices/${deviceId}/reported_state`);
 const manualFeedRef = ref(db, `devices/${deviceId}/commands/manualFeed`);
+const silenceAlarmRef = ref(db, `devices/${deviceId}/commands/silenceAlarm`);
 const logsRef = ref(db, `devices/${deviceId}/logs`);
 const connectedRef = ref(db, '.info/connected');
 
@@ -274,6 +277,33 @@ function startConfigListener() {
         console.log(
           `[${new Date().toISOString()}] (config:synced) wrote reported_state/configSyncedAt=${updatedAt} rtcTimeIso=${rtcTimeIso}`,
         );
+
+        // Two-step water FAULT recovery: autoWaterEnabled=false (synced) -> autoWaterEnabled=true (synced).
+        if (state.waterState === 'FAULT') {
+          if (config.autoWaterEnabled === false) {
+            state.waterFaultResetSynced = true;
+            console.log(
+              `[${new Date().toISOString()}] (water:fault-reset) Acknowledged autoWaterEnabled=false while in FAULT; awaiting autoWaterEnabled=true to resume.`,
+            );
+          } else if (
+            config.autoWaterEnabled === true &&
+            state.waterFaultResetSynced
+          ) {
+            state.waterFaultResetSynced = false;
+            state.waterState = 'OK';
+            console.log(
+              `[${new Date().toISOString()}] (water:fault-recovered) Cleared FAULT -> OK after off->sync->on handshake.`,
+            );
+            await publishTelemetry('config:water-resume');
+            await push(logsRef, {
+              type: 'WATER_REFILLED',
+              message: 'Auto refill resumed — water bowl OK',
+              timestamp: serverTimestamp(),
+            });
+          }
+        } else {
+          state.waterFaultResetSynced = false;
+        }
       } catch (err) {
         console.error(
           `[${new Date().toISOString()}] Failed to acknowledge desired_config:`,
@@ -451,6 +481,88 @@ function startManualFeedListener() {
   });
 }
 
+async function handleSilenceAlarmCommand(command) {
+  if (isShuttingDown || !command || typeof command !== 'object') {
+    return;
+  }
+
+  const commandId = typeof command.commandId === 'string' ? command.commandId.trim() : '';
+  const type = typeof command.type === 'string' ? command.type.trim().toUpperCase() : '';
+  const createdAt = command.createdAt;
+
+  if (!commandId || type !== 'SILENCE_ALARM') {
+    return;
+  }
+  if (typeof createdAt !== 'number' || !Number.isFinite(createdAt) || createdAt <= 0) {
+    console.warn(
+      `[${new Date().toISOString()}] (cmd:silenceAlarm) Ignoring command ${commandId} without valid createdAt:`,
+      createdAt,
+    );
+    return;
+  }
+
+  if (commandId === state.lastHandledSilenceAlarmId) {
+    return;
+  }
+
+  const ageMs = Date.now() - createdAt;
+  const rtcTimeIso = formatLocalRtcIso(new Date());
+  if (ageMs > COMMAND_EXPIRY_MS) {
+    state.lastHandledSilenceAlarmId = commandId;
+    const lastCommand = { commandId, status: 'EXPIRED' };
+    console.log(
+      `[${new Date().toISOString()}] (cmd:silenceAlarm) EXPIRED commandId=${commandId} (age=${Math.round(ageMs / 1000)}s > 30s)`,
+    );
+    try {
+      await update(reportedStateRef, {
+        lastCommand,
+        rtcTimeIso,
+      });
+      state.lastCommand = lastCommand;
+    } catch (err) {
+      console.error(
+        `[${new Date().toISOString()}] Failed to report EXPIRED silenceAlarm:`,
+        err.message || err,
+      );
+    }
+    return;
+  }
+
+  state.lastHandledSilenceAlarmId = commandId;
+  state.buzzerActive = false;
+  const lastCommand = { commandId, status: 'EXECUTED' };
+
+  try {
+    await publishTelemetry('cmd:silenceAlarm');
+    await update(reportedStateRef, {
+      lastCommand,
+      rtcTimeIso,
+    });
+    state.lastCommand = lastCommand;
+    console.log(
+      `[${new Date().toISOString()}] (cmd:silenceAlarm) EXECUTED commandId=${commandId} — buzzer silenced`,
+    );
+  } catch (err) {
+    console.error(
+      `[${new Date().toISOString()}] Failed to execute silenceAlarm:`,
+      err.message || err,
+    );
+  }
+}
+
+function startSilenceAlarmListener() {
+  onValue(silenceAlarmRef, (snapshot) => {
+    if (isShuttingDown) {
+      return;
+    }
+    const command = snapshot.val();
+    if (!command || typeof command !== 'object') {
+      return;
+    }
+    void handleSilenceAlarmCommand(command);
+  });
+}
+
 function startHeartbeat() {
   if (heartbeatTimer) {
     clearInterval(heartbeatTimer);
@@ -505,8 +617,25 @@ function startCli() {
         if (!VALID_WATER_STATES.has(next)) {
           console.log('Usage: water <OK|LOW|REFILLING|FAULT>');
         } else {
+          const prev = state.waterState;
           state.waterState = next;
+          if (next === 'FAULT') {
+            state.waterFaultResetSynced = false;
+          }
           await publishTelemetry('cmd:water');
+          if (prev !== 'FAULT' && next === 'FAULT') {
+            await push(logsRef, {
+              type: 'ALERT_VALVE_TIMEOUT',
+              message: 'Water refill timed out after 15 seconds',
+              timestamp: serverTimestamp(),
+            });
+          } else if (prev !== 'OK' && next === 'OK') {
+            await push(logsRef, {
+              type: 'WATER_REFILLED',
+              message: 'Water bowl refilled to OK',
+              timestamp: serverTimestamp(),
+            });
+          }
         }
         break;
       }
@@ -514,11 +643,19 @@ function startCli() {
         if (arg !== 'on' && arg !== 'off') {
           console.log('Usage: tilt <on|off>');
         } else {
+          const prev = state.tiltAlertActive;
           state.tiltAlertActive = arg === 'on';
           if (state.tiltAlertActive) {
             state.buzzerActive = true;
           }
           await publishTelemetry('cmd:tilt');
+          if (!prev && state.tiltAlertActive) {
+            await push(logsRef, {
+              type: 'ALERT_TILT',
+              message: 'Feeder tilt detected — motors halted and buzzer active',
+              timestamp: serverTimestamp(),
+            });
+          }
         }
         break;
       }
@@ -651,8 +788,9 @@ async function main() {
     const existingLastId = existingReported.val()?.lastCommand?.commandId;
     if (typeof existingLastId === 'string' && existingLastId.trim()) {
       state.lastHandledManualFeedId = existingLastId.trim();
+      state.lastHandledSilenceAlarmId = existingLastId.trim();
       console.log(
-        `Hydrated lastHandledManualFeedId=${state.lastHandledManualFeedId} from reported_state.`,
+        `Hydrated lastHandledCommandId=${existingLastId.trim()} from reported_state.`,
       );
     }
   } catch (err) {
@@ -664,6 +802,7 @@ async function main() {
 
   startConfigListener();
   startManualFeedListener();
+  startSilenceAlarmListener();
   startHeartbeat();
   startCli();
 }
