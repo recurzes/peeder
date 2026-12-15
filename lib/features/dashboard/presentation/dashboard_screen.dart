@@ -6,6 +6,8 @@ import '../../../core/widgets/async_state_views.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../auth/data/auth_error_mapper.dart';
 import '../../auth/providers/auth_providers.dart';
+import '../../schedule/presentation/widgets/sync_status_badge.dart';
+import '../../schedule/providers/config_providers.dart';
 import '../domain/telemetry.dart';
 import '../providers/telemetry_providers.dart';
 import 'widgets/food_gauge_card.dart';
@@ -72,6 +74,9 @@ class _DashboardBody extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final isOnline = ref.watch(isFeederOnlineProvider);
     final offlineChipLabel = ref.watch(offlineChipLabelProvider);
+    final autoWaterEnabled =
+        ref.watch(desiredConfigProvider).asData?.value.autoWaterEnabled ?? true;
+    final motorBusy = ref.watch(motorBusyProvider);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(
@@ -89,6 +94,7 @@ class _DashboardBody extends ConsumerWidget {
               label: isOnline ? 'Feeder online' : offlineChipLabel,
               tone: isOnline ? StatusTone.ok : StatusTone.neutral,
             ),
+            const SyncStatusBadge(),
             if (boundDeviceId != null && boundDeviceId!.isNotEmpty)
               StatusBadge(
                 label: boundDeviceId!,
@@ -103,7 +109,11 @@ class _DashboardBody extends ConsumerWidget {
         ],
         FoodGaugeCard(foodLevelPct: telemetry.foodLevelPct),
         const SizedBox(height: AppSpacing.md),
-        WaterStatusCard(waterState: telemetry.waterState),
+        WaterStatusCard(
+          waterState: telemetry.waterState,
+          autoWaterEnabled: autoWaterEnabled,
+          motorBusy: motorBusy,
+        ),
       ],
     );
   }

@@ -10,6 +10,9 @@ import 'package:peeder/features/dashboard/domain/telemetry.dart';
 import 'package:peeder/features/dashboard/presentation/dashboard_screen.dart';
 import 'package:peeder/features/dashboard/presentation/widgets/water_status_card.dart';
 import 'package:peeder/features/dashboard/providers/telemetry_providers.dart';
+import 'package:peeder/features/schedule/domain/feeder_config.dart';
+import 'package:peeder/features/schedule/domain/reported_state.dart';
+import 'package:peeder/features/schedule/providers/config_providers.dart';
 
 class _FakeTelemetryRepository implements TelemetryRepository {
   _FakeTelemetryRepository({
@@ -58,12 +61,22 @@ Widget _wrapDashboard({
   required TelemetryRepository repository,
   required int fixedNowMs,
   String? deviceId = 'feeder-001',
+  FeederConfig? desiredConfig,
+  ReportedState? reportedState,
 }) {
   return ProviderScope(
     overrides: [
       boundDeviceIdProvider.overrideWith((ref) => Stream<String?>.value(deviceId)),
       telemetryRepositoryProvider.overrideWithValue(repository),
       dashboardClockProvider.overrideWith((ref) => Stream<int>.value(fixedNowMs)),
+      desiredConfigProvider.overrideWith(
+        (ref) => Stream<FeederConfig>.value(
+          desiredConfig ?? FeederConfig.defaults(),
+        ),
+      ),
+      reportedStateProvider.overrideWith(
+        (ref) => Stream<ReportedState?>.value(reportedState),
+      ),
     ],
     child: MaterialApp(
       theme: AppTheme.light(),
@@ -238,6 +251,61 @@ void main() {
       expect(find.text('Queued until feeding ends'), findsOneWidget);
       expect(find.text('Unknown'), findsOneWidget);
       expect(find.text('Status unavailable'), findsOneWidget);
+    });
+
+    testWidgets('shows SyncStatusBadge in Home status strip (Waiting vs Synced)', (
+      WidgetTester tester,
+    ) async {
+      final repo = _FakeTelemetryRepository(
+        initialTelemetry: const Telemetry(
+          isOnline: true,
+          lastSeenAt: nowMs - 5000,
+          foodLevelPct: 80,
+          waterState: WaterState.ok,
+        ),
+      );
+      final reportedController = StreamController<ReportedState?>.broadcast();
+      addTearDown(() {
+        repo.dispose();
+        unawaited(reportedController.close());
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            boundDeviceIdProvider.overrideWith(
+              (ref) => Stream<String?>.value('feeder-001'),
+            ),
+            telemetryRepositoryProvider.overrideWithValue(repo),
+            dashboardClockProvider.overrideWith(
+              (ref) => Stream<int>.value(nowMs),
+            ),
+            desiredConfigProvider.overrideWith(
+              (ref) => Stream<FeederConfig>.value(
+                const FeederConfig(updatedAt: 1734150000000),
+              ),
+            ),
+            reportedStateProvider.overrideWith((ref) async* {
+              yield const ReportedState(configSyncedAt: 1734140000000);
+              yield* reportedController.stream;
+            }),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            darkTheme: AppTheme.dark(),
+            home: const Scaffold(body: DashboardScreen()),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Waiting for feeder'), findsOneWidget);
+
+      // Live update from feeder flips badge automatically to Synced to Feeder.
+      reportedController.add(
+        const ReportedState(configSyncedAt: 1734150000000),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Synced to Feeder'), findsOneWidget);
     });
   });
 }
