@@ -1,5 +1,28 @@
 import 'package:flutter/foundation.dart';
 
+/// Execution status reported at `/devices/{deviceId}/reported_state/lastCommand/status`.
+enum CommandStatus {
+  executed('EXECUTED'),
+  expired('EXPIRED'),
+  unknown('UNKNOWN');
+
+  const CommandStatus(this.wireValue);
+
+  final String wireValue;
+
+  /// Parses an RTDB `lastCommand/status` value defensively.
+  static CommandStatus fromWire(Object? raw) {
+    if (raw is! String) {
+      return CommandStatus.unknown;
+    }
+    return switch (raw.trim().toUpperCase()) {
+      'EXECUTED' => CommandStatus.executed,
+      'EXPIRED' => CommandStatus.expired,
+      _ => CommandStatus.unknown,
+    };
+  }
+}
+
 /// Outcome of the most recently processed remote command reported at
 /// `/devices/{deviceId}/reported_state/lastCommand`.
 @immutable
@@ -16,17 +39,18 @@ class LastCommandResult {
     final commandId = raw['commandId'] is String
         ? (raw['commandId'] as String).trim()
         : '';
-    final status = raw['status'] is String
-        ? (raw['status'] as String).trim().toUpperCase()
-        : '';
-    if (commandId.isEmpty && status.isEmpty) {
+    final status = CommandStatus.fromWire(raw['status']);
+    if (commandId.isEmpty && status == CommandStatus.unknown) {
       return null;
     }
     return LastCommandResult(commandId: commandId, status: status);
   }
 
   final String commandId;
-  final String status;
+  final CommandStatus status;
+
+  bool get isExecuted => status == CommandStatus.executed;
+  bool get isExpired => status == CommandStatus.expired;
 
   @override
   bool operator ==(Object other) {
