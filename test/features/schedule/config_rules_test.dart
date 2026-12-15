@@ -263,7 +263,13 @@ void main() {
       expect(reported.rtcTimeIso, '2026-12-15T08:00:00');
       expect(reported.motorBusy, isTrue);
       expect(reported.lastCommand?.commandId, 'cmd-001');
-      expect(reported.lastCommand?.status, 'EXECUTED');
+      expect(reported.lastCommand?.status, CommandStatus.executed);
+      expect(reported.lastCommand?.isExecuted, isTrue);
+
+      expect(CommandStatus.fromWire('EXECUTED'), CommandStatus.executed);
+      expect(CommandStatus.fromWire(' expired '), CommandStatus.expired);
+      expect(CommandStatus.fromWire('OTHER'), CommandStatus.unknown);
+      expect(CommandStatus.fromWire(null), CommandStatus.unknown);
     });
 
     test('evaluates isConfigSynced strictly', () {

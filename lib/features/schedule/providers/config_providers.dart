@@ -45,6 +45,12 @@ final motorBusyProvider = Provider<bool>((ref) {
   return ref.watch(reportedStateProvider).asData?.value?.motorBusy ?? false;
 });
 
+/// Exposes `/devices/{deviceId}/reported_state/lastCommand`, or `null` if no
+/// command outcome has been reported yet.
+final lastCommandProvider = Provider<LastCommandResult?>((ref) {
+  return ref.watch(reportedStateProvider).asData?.value?.lastCommand;
+});
+
 /// Evaluates whether the feeder has acknowledged the latest saved
 /// `desired_config` (`updatedAt > 0 && configSyncedAt == updatedAt`).
 final isConfigSyncedProvider = Provider<bool>((ref) {

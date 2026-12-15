@@ -3,10 +3,12 @@ import readline from 'node:readline';
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInWithEmailAndPassword } from 'firebase/auth';
 import {
+  get,
   getDatabase,
   goOffline,
   onDisconnect,
   onValue,
+  push,
   ref,
   serverTimestamp,
   update,
@@ -18,6 +20,7 @@ const MIN_PORTION_STEPS = 1 * STEPS_PER_ROTATION;
 const MAX_PORTION_STEPS = 5 * STEPS_PER_ROTATION;
 const MIN_SCHEDULE_SLOTS = 1;
 const MAX_SCHEDULE_SLOTS = 6;
+const COMMAND_EXPIRY_MS = 30000;
 
 function requireEnv(name) {
   const value = process.env[name]?.trim();
@@ -52,6 +55,14 @@ const configSyncDelayMs = Math.max(
   0,
   Number.isNaN(rawConfigSyncDelayMs) ? 1000 : rawConfigSyncDelayMs,
 );
+const rawFeedDurationMs = Number.parseInt(
+  process.env.FEED_DURATION_MS ?? '3000',
+  10,
+);
+const feedDurationMs = Math.max(
+  0,
+  Number.isNaN(rawFeedDurationMs) ? 3000 : rawFeedDurationMs,
+);
 
 const initialFoodPct = clampPct(
   Number.parseInt(process.env.INITIAL_FOOD_PCT || '85', 10),
@@ -66,8 +77,11 @@ const state = {
   tiltAlertActive: false,
   buzzerActive: false,
   heartbeatPaused: false,
+  motorBusy: false,
   configSyncedAt: null,
   syncedConfig: null,
+  lastHandledManualFeedId: null,
+  lastCommand: null,
 };
 
 function clampPct(value) {
@@ -102,10 +116,14 @@ const telemetryRef = ref(db, `devices/${deviceId}/telemetry`);
 const isOnlineRef = ref(db, `devices/${deviceId}/telemetry/isOnline`);
 const desiredConfigRef = ref(db, `devices/${deviceId}/desired_config`);
 const reportedStateRef = ref(db, `devices/${deviceId}/reported_state`);
+const manualFeedRef = ref(db, `devices/${deviceId}/commands/manualFeed`);
+const logsRef = ref(db, `devices/${deviceId}/logs`);
 const connectedRef = ref(db, '.info/connected');
 
 let heartbeatTimer = null;
 let configSyncTimer = null;
+let manualFeedTimer = null;
+let queuedManualFeed = null;
 let isShuttingDown = false;
 
 function formatLocalRtcIso(date = new Date()) {
@@ -291,6 +309,148 @@ async function publishTelemetry(reason = 'heartbeat') {
   }
 }
 
+async function handleManualFeedCommand(command) {
+  if (isShuttingDown || !command || typeof command !== 'object') {
+    return;
+  }
+
+  const commandId = typeof command.commandId === 'string' ? command.commandId.trim() : '';
+  const type = typeof command.type === 'string' ? command.type.trim().toUpperCase() : '';
+  const createdAt = command.createdAt;
+
+  if (!commandId || type !== 'MANUAL_FEED') {
+    return;
+  }
+  if (typeof createdAt !== 'number' || !Number.isFinite(createdAt) || createdAt <= 0) {
+    console.warn(
+      `[${new Date().toISOString()}] (cmd:manualFeed) Ignoring command ${commandId} without valid createdAt:`,
+      createdAt,
+    );
+    return;
+  }
+
+  if (commandId === state.lastHandledManualFeedId) {
+    return;
+  }
+
+  const ageMs = Date.now() - createdAt;
+  if (ageMs > COMMAND_EXPIRY_MS) {
+    state.lastHandledManualFeedId = commandId;
+    const rtcTimeIso = formatLocalRtcIso(new Date());
+    const lastCommand = { commandId, status: 'EXPIRED' };
+    console.log(
+      `[${new Date().toISOString()}] (cmd:manualFeed) EXPIRED commandId=${commandId} (age=${Math.round(ageMs / 1000)}s > 30s)`,
+    );
+    try {
+      await update(reportedStateRef, {
+        lastCommand,
+        rtcTimeIso,
+      });
+      state.lastCommand = lastCommand;
+    } catch (err) {
+      console.error(
+        `[${new Date().toISOString()}] Failed to report EXPIRED command:`,
+        err.message || err,
+      );
+    }
+    return;
+  }
+
+  if (state.motorBusy) {
+    queuedManualFeed = command;
+    console.log(
+      `[${new Date().toISOString()}] (cmd:manualFeed) motorBusy=true — queued commandId=${commandId}`,
+    );
+    return;
+  }
+
+  state.lastHandledManualFeedId = commandId;
+  state.motorBusy = true;
+
+  const portionSteps = state.syncedConfig?.portionSteps ?? STEPS_PER_ROTATION;
+  const rotations = Math.max(
+    1,
+    Math.min(5, Math.round(portionSteps / STEPS_PER_ROTATION)),
+  );
+
+  console.log(
+    `[${new Date().toISOString()}] (cmd:manualFeed) Executing commandId=${commandId} (${rotations} ${rotations === 1 ? 'portion' : 'portions'}, ${feedDurationMs}ms)...`,
+  );
+
+  try {
+    await update(reportedStateRef, {
+      motorBusy: true,
+      rtcTimeIso: formatLocalRtcIso(new Date()),
+    });
+  } catch (err) {
+    state.motorBusy = false;
+    console.error(
+      `[${new Date().toISOString()}] Failed to set motorBusy=true:`,
+      err.message || err,
+    );
+    return;
+  }
+
+  manualFeedTimer = setTimeout(async () => {
+    manualFeedTimer = null;
+    if (isShuttingDown) {
+      return;
+    }
+
+    const rtcTimeIso = formatLocalRtcIso(new Date());
+    const lastCommand = { commandId, status: 'EXECUTED' };
+
+    try {
+      state.motorBusy = false;
+      await update(reportedStateRef, {
+        motorBusy: false,
+        lastCommand,
+        rtcTimeIso,
+      });
+      state.lastCommand = lastCommand;
+
+      const unit = rotations === 1 ? 'portion' : 'portions';
+      await push(logsRef, {
+        type: 'FEED_MANUAL',
+        message: `Manual feed dispensed (${rotations} ${unit})`,
+        timestamp: serverTimestamp(),
+      });
+
+      state.foodLevelPct = clampPct(state.foodLevelPct - rotations * 2);
+      await publishTelemetry('cmd:manualFeed');
+
+      console.log(
+        `[${new Date().toISOString()}] (cmd:manualFeed) EXECUTED commandId=${commandId} and logged FEED_MANUAL`,
+      );
+    } catch (err) {
+      state.motorBusy = false;
+      console.error(
+        `[${new Date().toISOString()}] Failed to finalize manualFeed:`,
+        err.message || err,
+      );
+    }
+
+    if (queuedManualFeed) {
+      const next = queuedManualFeed;
+      queuedManualFeed = null;
+      void handleManualFeedCommand(next);
+    }
+  }, feedDurationMs);
+}
+
+function startManualFeedListener() {
+  onValue(manualFeedRef, (snapshot) => {
+    if (isShuttingDown) {
+      return;
+    }
+    const command = snapshot.val();
+    if (!command || typeof command !== 'object') {
+      return;
+    }
+    void handleManualFeedCommand(command);
+  });
+}
+
 function startHeartbeat() {
   if (heartbeatTimer) {
     clearInterval(heartbeatTimer);
@@ -308,6 +468,7 @@ function printHelp() {
   console.log('  water <OK|LOW|REFILLING|FAULT> Set waterState and publish');
   console.log('  tilt <on|off>                 Toggle tiltAlertActive (on enables buzzer)');
   console.log('  buzzer <on|off>               Toggle buzzerActive');
+  console.log('  busy <on|off>                 Toggle reported_state/motorBusy (test lockout)');
   console.log('  pause | resume                Pause/resume 15s heartbeat (test 45s staleness)');
   console.log('  status                        Show current simulated state');
   console.log('  quit                          Mark offline and exit\n');
@@ -370,6 +531,23 @@ function startCli() {
         }
         break;
       }
+      case 'busy': {
+        if (arg !== 'on' && arg !== 'off') {
+          console.log('Usage: busy <on|off>');
+        } else {
+          state.motorBusy = arg === 'on';
+          try {
+            await update(reportedStateRef, {
+              motorBusy: state.motorBusy,
+              rtcTimeIso: formatLocalRtcIso(new Date()),
+            });
+            console.log(`Set reported_state/motorBusy = ${state.motorBusy}`);
+          } catch (err) {
+            console.error('Failed to update motorBusy:', err.message || err);
+          }
+        }
+        break;
+      }
       case 'pause':
         state.heartbeatPaused = true;
         console.log('Heartbeat paused (isOnline remains true to test 45s staleness).');
@@ -418,8 +596,16 @@ async function shutdown(signal) {
     clearTimeout(configSyncTimer);
     configSyncTimer = null;
   }
+  if (manualFeedTimer) {
+    clearTimeout(manualFeedTimer);
+    manualFeedTimer = null;
+  }
 
   try {
+    if (state.motorBusy) {
+      state.motorBusy = false;
+      await update(reportedStateRef, { motorBusy: false });
+    }
     await update(telemetryRef, { isOnline: false });
     goOffline(db);
   } catch (err) {
@@ -460,7 +646,24 @@ async function main() {
     }
   });
 
+  try {
+    const existingReported = await get(reportedStateRef);
+    const existingLastId = existingReported.val()?.lastCommand?.commandId;
+    if (typeof existingLastId === 'string' && existingLastId.trim()) {
+      state.lastHandledManualFeedId = existingLastId.trim();
+      console.log(
+        `Hydrated lastHandledManualFeedId=${state.lastHandledManualFeedId} from reported_state.`,
+      );
+    }
+  } catch (err) {
+    console.warn(
+      'Could not read initial reported_state (continuing cleanly):',
+      err.message || err,
+    );
+  }
+
   startConfigListener();
+  startManualFeedListener();
   startHeartbeat();
   startCli();
 }

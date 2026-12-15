@@ -10,6 +10,7 @@ import '../../schedule/presentation/widgets/sync_status_badge.dart';
 import '../../schedule/providers/config_providers.dart';
 import '../domain/telemetry.dart';
 import '../providers/telemetry_providers.dart';
+import 'widgets/feed_now_button.dart';
 import 'widgets/food_gauge_card.dart';
 import 'widgets/offline_banner.dart';
 import 'widgets/water_status_card.dart';
@@ -94,6 +95,11 @@ class _DashboardBody extends ConsumerWidget {
               label: isOnline ? 'Feeder online' : offlineChipLabel,
               tone: isOnline ? StatusTone.ok : StatusTone.neutral,
             ),
+            if (isOnline && motorBusy)
+              const StatusBadge(
+                label: 'Motor busy',
+                tone: StatusTone.primary,
+              ),
             const SyncStatusBadge(),
             if (boundDeviceId != null && boundDeviceId!.isNotEmpty)
               StatusBadge(
@@ -114,6 +120,8 @@ class _DashboardBody extends ConsumerWidget {
           autoWaterEnabled: autoWaterEnabled,
           motorBusy: motorBusy,
         ),
+        const SizedBox(height: AppSpacing.lg),
+        const FeedNowButton(),
       ],
     );
   }
