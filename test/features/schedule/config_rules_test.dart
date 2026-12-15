@@ -303,4 +303,45 @@ void main() {
       );
     });
   });
+
+  group('Phase 8 config-rules edge cases (numeric types & round-trip)', () {
+    test('parses double and string numeric fields defensively', () {
+      final slot = ScheduleSlot.fromMap(const <Object?, Object?>{
+        'id': 'slot-str',
+        'hour': '7',
+        'minute': 30.0,
+        'enabled': false,
+      });
+      expect(slot.hour, 7);
+      expect(slot.minute, 30);
+      expect(slot.enabled, isFalse);
+
+      final config = FeederConfig.fromMap(const <Object?, Object?>{
+        'schedules': <Object?>[
+          <Object?, Object?>{
+            'id': 'slot-1',
+            'hour': 8.0,
+            'minute': '15',
+            'enabled': true,
+          },
+        ],
+        'portionSteps': '4096',
+        'autoWaterEnabled': true,
+        'updatedAt': 1734150000000.0,
+      });
+      expect(config.schedules.single.hour, 8);
+      expect(config.schedules.single.minute, 15);
+      expect(config.portionSteps, 4096);
+      expect(config.rotations, 2);
+      expect(config.updatedAt, 1734150000000);
+    });
+
+    test('round-trips every valid rotation (1..5) through steps and back', () {
+      for (var rotations = minRotations; rotations <= maxRotations; rotations++) {
+        final steps = stepsFromRotations(rotations);
+        expect(isValidPortionSteps(steps), isTrue);
+        expect(rotationsFromSteps(steps), rotations);
+      }
+    });
+  });
 }
