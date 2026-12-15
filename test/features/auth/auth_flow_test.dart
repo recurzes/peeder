@@ -116,6 +116,7 @@ class _FakeAuthRepository implements AuthRepository {
 
 class _FakeUserProfileRepository implements UserProfileRepository {
   final Map<String, String> savedEmails = <String, String>{};
+  final Map<String, String> savedFcmTokens = <String, String>{};
   final StreamController<String?> boundDeviceController =
       StreamController<String?>.broadcast();
   String? initialBoundDeviceId;
@@ -125,6 +126,16 @@ class _FakeUserProfileRepository implements UserProfileRepository {
   @override
   Future<void> saveUserEmail(String uid, String email) async {
     savedEmails[uid] = email;
+  }
+
+  @override
+  Future<void> saveFcmToken(String uid, String token) async {
+    savedFcmTokens[uid] = token;
+  }
+
+  @override
+  Future<void> clearFcmToken(String uid) async {
+    savedFcmTokens[uid] = '';
   }
 
   @override

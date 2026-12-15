@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/notifications/fcm_providers.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/peeder_buttons.dart';
@@ -55,7 +56,7 @@ class _UnlinkedDeviceScreenState extends ConsumerState<UnlinkedDeviceScreen> {
       _isSigningOut = true;
     });
     try {
-      await ref.read(authRepositoryProvider).signOut();
+      await signOutWithFcmCleanup(ref);
     } on Object catch (error) {
       if (!mounted) {
         return;
