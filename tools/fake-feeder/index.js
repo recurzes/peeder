@@ -13,6 +13,11 @@ import {
 } from 'firebase/database';
 
 const VALID_WATER_STATES = new Set(['OK', 'LOW', 'REFILLING', 'FAULT']);
+const STEPS_PER_ROTATION = 2048;
+const MIN_PORTION_STEPS = 1 * STEPS_PER_ROTATION;
+const MAX_PORTION_STEPS = 5 * STEPS_PER_ROTATION;
+const MIN_SCHEDULE_SLOTS = 1;
+const MAX_SCHEDULE_SLOTS = 6;
 
 function requireEnv(name) {
   const value = process.env[name]?.trim();
@@ -39,6 +44,14 @@ const heartbeatMs = Math.max(
   1000,
   Number.parseInt(process.env.HEARTBEAT_MS || '15000', 10) || 15000,
 );
+const rawConfigSyncDelayMs = Number.parseInt(
+  process.env.CONFIG_SYNC_DELAY_MS ?? '1000',
+  10,
+);
+const configSyncDelayMs = Math.max(
+  0,
+  Number.isNaN(rawConfigSyncDelayMs) ? 1000 : rawConfigSyncDelayMs,
+);
 
 const initialFoodPct = clampPct(
   Number.parseInt(process.env.INITIAL_FOOD_PCT || '85', 10),
@@ -53,6 +66,8 @@ const state = {
   tiltAlertActive: false,
   buzzerActive: false,
   heartbeatPaused: false,
+  configSyncedAt: null,
+  syncedConfig: null,
 };
 
 function clampPct(value) {
@@ -85,10 +100,171 @@ const db = getDatabase(app);
 
 const telemetryRef = ref(db, `devices/${deviceId}/telemetry`);
 const isOnlineRef = ref(db, `devices/${deviceId}/telemetry/isOnline`);
+const desiredConfigRef = ref(db, `devices/${deviceId}/desired_config`);
+const reportedStateRef = ref(db, `devices/${deviceId}/reported_state`);
 const connectedRef = ref(db, '.info/connected');
 
 let heartbeatTimer = null;
+let configSyncTimer = null;
 let isShuttingDown = false;
+
+function formatLocalRtcIso(date = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+function parseSchedules(raw) {
+  if (Array.isArray(raw)) {
+    return raw.filter((item) => item && typeof item === 'object');
+  }
+  if (raw && typeof raw === 'object') {
+    return Object.entries(raw)
+      .sort(([a], [b]) => {
+        const aNum = Number.parseInt(a, 10);
+        const bNum = Number.parseInt(b, 10);
+        if (!Number.isNaN(aNum) && !Number.isNaN(bNum)) {
+          return aNum - bNum;
+        }
+        return a.localeCompare(b);
+      })
+      .map(([, value]) => value)
+      .filter((item) => item && typeof item === 'object');
+  }
+  return [];
+}
+
+function formatSlotSummary(schedules) {
+  if (schedules.length === 0) {
+    return '(none)';
+  }
+  return schedules
+    .map((slot) => {
+      const hh = String(slot.hour ?? '?').padStart(2, '0');
+      const mm = String(slot.minute ?? '?').padStart(2, '0');
+      const flag = slot.enabled === false ? 'off' : 'on';
+      return `${hh}:${mm}(${flag})`;
+    })
+    .join(', ');
+}
+
+function validateDesiredConfig(config, schedules) {
+  const warnings = [];
+  if (
+    schedules.length < MIN_SCHEDULE_SLOTS ||
+    schedules.length > MAX_SCHEDULE_SLOTS
+  ) {
+    warnings.push(
+      `schedules count ${schedules.length} out of range (${MIN_SCHEDULE_SLOTS}..${MAX_SCHEDULE_SLOTS})`,
+    );
+  }
+
+  const seenTimes = new Set();
+  for (const slot of schedules) {
+    const hour = slot.hour;
+    const minute = slot.minute;
+    if (
+      typeof hour !== 'number' ||
+      !Number.isInteger(hour) ||
+      hour < 0 ||
+      hour > 23 ||
+      typeof minute !== 'number' ||
+      !Number.isInteger(minute) ||
+      minute < 0 ||
+      minute > 59
+    ) {
+      warnings.push(`invalid schedule time in slot ${slot.id ?? '(no id)'}`);
+      continue;
+    }
+    const key = `${hour}:${minute}`;
+    if (seenTimes.has(key)) {
+      warnings.push(`duplicate schedule time ${key}`);
+    }
+    seenTimes.add(key);
+  }
+
+  if (
+    typeof config.portionSteps !== 'number' ||
+    !Number.isFinite(config.portionSteps) ||
+    config.portionSteps < MIN_PORTION_STEPS ||
+    config.portionSteps > MAX_PORTION_STEPS
+  ) {
+    warnings.push(
+      `portionSteps=${config.portionSteps} out of range (${MIN_PORTION_STEPS}..${MAX_PORTION_STEPS})`,
+    );
+  }
+
+  if (typeof config.autoWaterEnabled !== 'boolean') {
+    warnings.push(`autoWaterEnabled=${config.autoWaterEnabled} is not boolean`);
+  }
+
+  return warnings;
+}
+
+function startConfigListener() {
+  onValue(desiredConfigRef, (snapshot) => {
+    if (isShuttingDown) {
+      return;
+    }
+    const config = snapshot.val();
+    if (!config || typeof config !== 'object') {
+      console.log(`[${new Date().toISOString()}] (config) desired_config is empty`);
+      return;
+    }
+
+    const updatedAt = config.updatedAt;
+    if (typeof updatedAt !== 'number' || !Number.isFinite(updatedAt) || updatedAt <= 0) {
+      console.warn(
+        `[${new Date().toISOString()}] (config) Ignoring desired_config without valid updatedAt:`,
+        updatedAt,
+      );
+      return;
+    }
+
+    const schedules = parseSchedules(config.schedules);
+    const warnings = validateDesiredConfig(config, schedules);
+
+    console.log(
+      `[${new Date().toISOString()}] (config) received updatedAt=${updatedAt} portionSteps=${config.portionSteps} autoWaterEnabled=${config.autoWaterEnabled} schedules=[${formatSlotSummary(schedules)}]`,
+    );
+    for (const warning of warnings) {
+      console.warn(`[${new Date().toISOString()}] (config:warn) ${warning}`);
+    }
+
+    if (configSyncTimer) {
+      clearTimeout(configSyncTimer);
+      configSyncTimer = null;
+    }
+
+    configSyncTimer = setTimeout(async () => {
+      configSyncTimer = null;
+      if (isShuttingDown) {
+        return;
+      }
+      const rtcTimeIso = formatLocalRtcIso(new Date());
+      try {
+        await update(reportedStateRef, {
+          configSyncedAt: updatedAt,
+          rtcTimeIso,
+        });
+        state.configSyncedAt = updatedAt;
+        state.syncedConfig = {
+          schedules,
+          portionSteps: config.portionSteps,
+          autoWaterEnabled: config.autoWaterEnabled,
+          updatedAt,
+        };
+        console.log(
+          `[${new Date().toISOString()}] (config:synced) wrote reported_state/configSyncedAt=${updatedAt} rtcTimeIso=${rtcTimeIso}`,
+        );
+      } catch (err) {
+        console.error(
+          `[${new Date().toISOString()}] Failed to acknowledge desired_config:`,
+          err.message || err,
+        );
+      }
+    }, configSyncDelayMs);
+  });
+}
 
 async function publishTelemetry(reason = 'heartbeat') {
   if (isShuttingDown) {
@@ -238,6 +414,10 @@ async function shutdown(signal) {
     clearInterval(heartbeatTimer);
     heartbeatTimer = null;
   }
+  if (configSyncTimer) {
+    clearTimeout(configSyncTimer);
+    configSyncTimer = null;
+  }
 
   try {
     await update(telemetryRef, { isOnline: false });
@@ -280,6 +460,7 @@ async function main() {
     }
   });
 
+  startConfigListener();
   startHeartbeat();
   startCli();
 }

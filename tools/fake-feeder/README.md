@@ -1,6 +1,6 @@
 # Peeder Fake Feeder Simulator (`tools/fake-feeder`)
 
-Lightweight Node.js CLI that signs in as the real ESP32 Firebase Auth device account, registers RTDB `onDisconnect()` presence, and streams telemetry heartbeats every 15 seconds per `docs/rtdb-contract.md`.
+Lightweight Node.js CLI that signs in as the real ESP32 Firebase Auth device account, registers RTDB `onDisconnect()` presence, streams telemetry heartbeats every 15 seconds, and listens to `/devices/{deviceId}/desired_config` to acknowledge applied settings via `/devices/{deviceId}/reported_state/configSyncedAt` per `docs/rtdb-contract.md`.
 
 ## Setup
 
@@ -27,6 +27,14 @@ While running, type any command into the terminal to test live Dashboard reactio
 - `tilt <on|off>` — toggle `tiltAlertActive` (turning `on` also activates `buzzerActive`)
 - `buzzer <on|off>` — toggle `buzzerActive`
 - `pause` / `resume` — pause or resume the 15s heartbeat to test 45s offline staleness detection
-- `status` — print current simulated telemetry state
+- `status` — print current simulated telemetry and synced config state
 - `help` — list available commands
 - `quit` (or `Ctrl+C`) — cleanly mark `isOnline: false` and exit (`kill -9` tests server-side `onDisconnect`)
+
+## Config Sync Simulation
+
+While running, the simulator watches `/devices/{deviceId}/desired_config`. Whenever the Flutter app saves a new configuration with a valid `updatedAt` timestamp:
+
+1. Logs the received `schedules`, `portionSteps`, and `autoWaterEnabled` values (plus warnings if any field is out of bounds).
+2. Waits `CONFIG_SYNC_DELAY_MS` (default `1000 ms`) to simulate ESP32 NVS flash persistence.
+3. Writes `configSyncedAt: desiredConfig.updatedAt` and the current local `rtcTimeIso` to `/devices/{deviceId}/reported_state` (never mutating `desired_config`).
