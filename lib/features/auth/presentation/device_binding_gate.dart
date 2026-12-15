@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
 import '../../../core/widgets/app_shell.dart';
+import '../../../core/widgets/peeder_buttons.dart';
 import '../data/auth_error_mapper.dart';
 import '../providers/auth_providers.dart';
 import 'unlinked_device_screen.dart';
@@ -99,16 +100,16 @@ class _DeviceBindingErrorScreen extends StatelessWidget {
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: AppSpacing.lg),
-                  FilledButton.icon(
+                  PeederPrimaryButton(
+                    label: 'Retry',
+                    icon: Icons.refresh_rounded,
                     onPressed: onRetry,
-                    icon: const Icon(Icons.refresh_rounded),
-                    label: const Text('Retry'),
                   ),
-                  const SizedBox(height: AppSpacing.sm),
+                  const SizedBox(height: 12),
                   OutlinedButton.icon(
                     onPressed: onSignOut,
-                    icon: const Icon(Icons.logout_rounded),
-                    label: const Text('Sign Out'),
+                    icon: const Icon(Icons.logout_rounded, size: 22),
+                    label: const Text('Sign out'),
                   ),
                 ],
               ),

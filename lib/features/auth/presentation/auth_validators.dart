@@ -2,7 +2,7 @@
 abstract final class AuthValidators {
   static final RegExp _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
 
-  static const int minPasswordLength = 6;
+  static const int minPasswordLength = 8;
 
   static String? email(String? value) {
     final trimmed = value?.trim() ?? '';
@@ -37,7 +37,7 @@ abstract final class AuthValidators {
       return 'Please confirm your password.';
     }
     if (value != password) {
-      return 'Passwords do not match.';
+      return "Passwords don't match";
     }
     return null;
   }

@@ -18,17 +18,20 @@ void main() {
       expect(AuthValidators.signInPassword('1234'), isNull);
     });
 
-    test('validates sign-up password length', () {
+    test('validates sign-up password length (at least 8 characters)', () {
       expect(AuthValidators.signUpPassword(null), isNotNull);
       expect(AuthValidators.signUpPassword(''), isNotNull);
-      expect(AuthValidators.signUpPassword('12345'), isNotNull);
-      expect(AuthValidators.signUpPassword('123456'), isNull);
+      expect(AuthValidators.signUpPassword('1234567'), isNotNull);
+      expect(AuthValidators.signUpPassword('12345678'), isNull);
     });
 
     test('validates confirm password matches password', () {
-      expect(AuthValidators.confirmPassword('', 'secret1'), isNotNull);
-      expect(AuthValidators.confirmPassword('secret2', 'secret1'), isNotNull);
-      expect(AuthValidators.confirmPassword('secret1', 'secret1'), isNull);
+      expect(AuthValidators.confirmPassword('', 'secret12'), isNotNull);
+      expect(
+        AuthValidators.confirmPassword('secret99', 'secret12'),
+        "Passwords don't match",
+      );
+      expect(AuthValidators.confirmPassword('secret12', 'secret12'), isNull);
     });
   });
 }

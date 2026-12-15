@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/widgets/peeder_buttons.dart';
 import '../data/auth_error_mapper.dart';
 import '../providers/auth_providers.dart';
 import 'device_binding_gate.dart';
@@ -84,10 +85,10 @@ class _AuthGateErrorScreen extends StatelessWidget {
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: AppSpacing.lg),
-                  FilledButton.icon(
+                  PeederPrimaryButton(
+                    label: 'Retry',
+                    icon: Icons.refresh_rounded,
                     onPressed: onRetry,
-                    icon: const Icon(Icons.refresh_rounded),
-                    label: const Text('Retry'),
                   ),
                 ],
               ),
