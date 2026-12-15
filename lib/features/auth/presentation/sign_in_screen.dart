@@ -3,12 +3,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/widgets/peeder_buttons.dart';
 import '../data/auth_error_mapper.dart';
 import '../providers/auth_providers.dart';
 import 'auth_validators.dart';
 import 'sign_up_screen.dart';
 
-/// Email/password sign-in screen for Peeder pet owners.
+/// Email/password sign-in screen aligned with Figma `01 Sign In` (`4:56`).
 class SignInScreen extends ConsumerStatefulWidget {
   const SignInScreen({super.key});
 
@@ -66,6 +67,51 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     }
   }
 
+  Future<void> _handleForgotPassword() async {
+    if (_isLoading) {
+      return;
+    }
+    final email = _emailController.text.trim();
+    final validationError = AuthValidators.email(email);
+    if (validationError != null) {
+      setState(() {
+        _errorMessage = 'Enter your email address first to reset your password.';
+      });
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      await ref.read(authRepositoryProvider).sendPasswordResetEmail(email);
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text('Password reset link sent to $email')),
+        );
+    } on Object catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _errorMessage = AuthErrorMapper.map(error);
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
   void _openSignUp() {
     if (_isLoading) {
       return;
@@ -86,39 +132,50 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: AppSpacing.screenPadding,
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.xxl,
+              AppSpacing.lg,
+              AppSpacing.lg,
+            ),
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
+              constraints: const BoxConstraints(maxWidth: 400),
               child: AutofillGroup(
                 child: Form(
                   key: _formKey,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Align(
-                        alignment: Alignment.centerLeft,
+                      // Hero logo + title
+                      Center(
                         child: Container(
-                          width: 56,
-                          height: 56,
+                          width: 80,
+                          height: 80,
                           decoration: BoxDecoration(
-                            color: colorScheme.primaryContainer,
-                            borderRadius: AppSpacing.borderRadiusLg,
+                            color: colorScheme.primary,
+                            borderRadius: BorderRadius.circular(25.6),
                           ),
                           child: Icon(
                             Icons.pets_rounded,
-                            size: 30,
-                            color: colorScheme.primary,
+                            size: 40,
+                            color: colorScheme.onPrimary,
                           ),
                         ),
                       ),
-                      const SizedBox(height: AppSpacing.lg),
-                      Text('Sign in to Peeder', style: textTheme.headlineMedium),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Welcome back!',
+                        style: textTheme.displaySmall,
+                        textAlign: TextAlign.center,
+                      ),
                       const SizedBox(height: AppSpacing.xs),
                       Text(
-                        'Monitor your feeder, schedules, and alerts in real time.',
+                        "Sign in to check on your pet's food and water.",
                         style: textTheme.bodyMedium,
+                        textAlign: TextAlign.center,
                       ),
                       const SizedBox(height: AppSpacing.lg),
+
                       if (_errorMessage != null) ...[
                         _AuthErrorBox(
                           message: _errorMessage!,
@@ -126,6 +183,10 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         ),
                         const SizedBox(height: AppSpacing.md),
                       ],
+
+                      // Email field
+                      Text('Email', style: textTheme.labelMedium),
+                      const SizedBox(height: AppSpacing.sm),
                       TextFormField(
                         controller: _emailController,
                         enabled: !_isLoading,
@@ -135,12 +196,15 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         autofillHints: const [AutofillHints.email],
                         validator: AuthValidators.email,
                         decoration: const InputDecoration(
-                          labelText: 'Email',
-                          hintText: 'owner@peeder.test',
-                          prefixIcon: Icon(Icons.mail_outline_rounded),
+                          hintText: 'you@email.com',
+                          prefixIcon: Icon(Icons.mail_outline_rounded, size: 20),
                         ),
                       ),
                       const SizedBox(height: AppSpacing.md),
+
+                      // Password field
+                      Text('Password', style: textTheme.labelMedium),
+                      const SizedBox(height: AppSpacing.sm),
                       TextFormField(
                         controller: _passwordController,
                         enabled: !_isLoading,
@@ -152,8 +216,11 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                         validator: AuthValidators.signInPassword,
                         onFieldSubmitted: (_) => _submit(),
                         decoration: InputDecoration(
-                          labelText: 'Password',
-                          prefixIcon: const Icon(Icons.lock_outline_rounded),
+                          hintText: '••••••••',
+                          prefixIcon: const Icon(
+                            Icons.lock_outline_rounded,
+                            size: 20,
+                          ),
                           suffixIcon: IconButton(
                             onPressed: _isLoading
                                 ? null
@@ -169,35 +236,41 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                               _obscurePassword
                                   ? Icons.visibility_outlined
                                   : Icons.visibility_off_outlined,
+                              size: 20,
                             ),
                           ),
                         ),
                       ),
-                      const SizedBox(height: AppSpacing.lg),
-                      FilledButton(
-                        onPressed: _isLoading ? null : _submit,
-                        child: _isLoading
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2.2,
-                                ),
-                              )
-                            : const Text('Sign In'),
+                      const SizedBox(height: 12),
+
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: _isLoading ? null : _handleForgotPassword,
+                          style: TextButton.styleFrom(
+                            textStyle: textTheme.labelMedium,
+                          ),
+                          child: const Text('Forgot password?'),
+                        ),
                       ),
-                      const SizedBox(height: AppSpacing.md),
+                      const SizedBox(height: AppSpacing.lg),
+
+                      PeederPrimaryButton(
+                        label: 'Sign in',
+                        isLoading: _isLoading,
+                        onPressed: _submit,
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+
                       Wrap(
                         alignment: WrapAlignment.center,
                         crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 4,
                         children: [
-                          Text(
-                            "Don't have an account?",
-                            style: textTheme.bodyMedium,
-                          ),
+                          Text('New here?', style: textTheme.bodyMedium),
                           TextButton(
                             onPressed: _isLoading ? null : _openSignUp,
-                            child: const Text('Create account'),
+                            child: const Text('Create an account'),
                           ),
                         ],
                       ),
@@ -225,23 +298,27 @@ class _AuthErrorBox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: statusColors.faultContainer,
-        borderRadius: AppSpacing.borderRadiusMd,
-        border: Border.all(color: statusColors.fault.withValues(alpha: 0.4)),
+        borderRadius: AppSpacing.borderRadiusField,
+        border: Border.all(color: statusColors.fault.withValues(alpha: 0.35)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.error_outline_rounded, color: statusColors.fault, size: 20),
+          Icon(
+            Icons.error_outline_rounded,
+            color: statusColors.fault,
+            size: 20,
+          ),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Text(
               message,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
                 color: statusColors.onFaultContainer,
-                fontWeight: FontWeight.w500,
+                fontSize: 13,
               ),
             ),
           ),

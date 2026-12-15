@@ -4,11 +4,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:peeder/app.dart';
 import 'package:peeder/core/theme/app_colors.dart';
+import 'package:peeder/core/theme/app_theme.dart';
 import 'package:peeder/features/auth/providers/auth_providers.dart';
 
 void main() {
   testWidgets(
-    'PeederApp applies semantic status colors and shows SignInScreen when signed out',
+    'PeederApp applies Figma Light & Dark tokens and shows SignInScreen when signed out',
     (WidgetTester tester) async {
       await tester.pumpWidget(
         ProviderScope(
@@ -20,15 +21,23 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Sign in to Peeder'), findsOneWidget);
-      expect(find.text('Sign In'), findsOneWidget);
+      expect(find.text('Welcome back!'), findsOneWidget);
+      expect(find.text('Sign in'), findsOneWidget);
 
-      final BuildContext context = tester.element(
-        find.text('Sign in to Peeder'),
-      );
-      expect(context.statusColors.ok, AppColors.ok);
-      expect(context.statusColors.warning, AppColors.warning);
-      expect(context.statusColors.fault, AppColors.fault);
+      final BuildContext context = tester.element(find.text('Welcome back!'));
+      expect(Theme.of(context).colorScheme.primary, AppColors.primaryLight);
+      expect(Theme.of(context).scaffoldBackgroundColor, AppColors.bgLight);
+      expect(context.statusColors.ok, AppColors.okLight);
+      expect(context.statusColors.warning, AppColors.warningLight);
+      expect(context.statusColors.fault, AppColors.faultLight);
+      expect(context.statusColors.water, AppColors.waterLight);
+
+      final darkTheme = AppTheme.dark();
+      final darkStatus = darkTheme.extension<AppStatusColors>()!;
+      expect(darkTheme.scaffoldBackgroundColor, AppColors.bgDark);
+      expect(darkTheme.colorScheme.primary, AppColors.primaryDarkMode);
+      expect(darkStatus.ok, AppColors.okDark);
+      expect(darkStatus.water, AppColors.waterDark);
     },
   );
 }

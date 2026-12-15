@@ -44,8 +44,10 @@ class _FakeAuthRepository implements AuthRepository {
   int signInCalls = 0;
   int signUpCalls = 0;
   int signOutCalls = 0;
+  int passwordResetCalls = 0;
   String? lastSignInEmail;
   String? lastSignInPassword;
+  String? lastResetEmail;
 
   Future<UserCredential> Function(String email, String password)? onSignIn;
   Future<UserCredential> Function(String email, String password)? onSignUp;
@@ -89,6 +91,12 @@ class _FakeAuthRepository implements AuthRepository {
   }
 
   @override
+  Future<void> sendPasswordResetEmail(String email) async {
+    passwordResetCalls++;
+    lastResetEmail = email;
+  }
+
+  @override
   Future<void> signOut() async {
     signOutCalls++;
     emitUser(null);
@@ -105,6 +113,7 @@ class _FakeUserProfileRepository implements UserProfileRepository {
       StreamController<String?>.broadcast();
   String? initialBoundDeviceId;
   bool hasInitialValue = true;
+  int watchCalls = 0;
 
   @override
   Future<void> saveUserEmail(String uid, String email) async {
@@ -113,6 +122,7 @@ class _FakeUserProfileRepository implements UserProfileRepository {
 
   @override
   Stream<String?> watchBoundDeviceId(String uid) async* {
+    watchCalls++;
     if (hasInitialValue) {
       yield initialBoundDeviceId;
     }
@@ -125,9 +135,9 @@ class _FakeUserProfileRepository implements UserProfileRepository {
 }
 
 void main() {
-  group('Phase 2 Sign-in, Device Binding & AppShell', () {
+  group('Phase 2 Sign-in, Device Binding & AppShell (Figma baseline)', () {
     testWidgets(
-      'SignInScreen validates fields, maps auth errors, and prevents double submits',
+      'SignInScreen validates fields, handles forgot password, maps auth errors, and prevents double submits',
       (WidgetTester tester) async {
         final fakeAuth = _FakeAuthRepository();
         final fakeProfiles = _FakeUserProfileRepository();
@@ -147,26 +157,38 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        expect(find.text('Welcome back!'), findsOneWidget);
+
         // Empty submission triggers validation without calling signIn.
-        await tester.tap(find.text('Sign In'));
+        await tester.tap(find.text('Sign in'));
         await tester.pump();
         expect(find.text('Please enter your email address.'), findsOneWidget);
         expect(find.text('Please enter your password.'), findsOneWidget);
         expect(fakeAuth.signInCalls, 0);
 
+        // Forgot password with valid email calls sendPasswordResetEmail.
+        final emailField = find.byType(TextFormField).at(0);
+        final passwordField = find.byType(TextFormField).at(1);
+        await tester.enterText(emailField, 'owner@peeder.test');
+        await tester.tap(find.text('Forgot password?'));
+        await tester.pumpAndSettle();
+        expect(fakeAuth.passwordResetCalls, 1);
+        expect(fakeAuth.lastResetEmail, 'owner@peeder.test');
+        expect(
+          find.text('Password reset link sent to owner@peeder.test'),
+          findsOneWidget,
+        );
+        ScaffoldMessenger.of(
+          tester.element(find.text('Welcome back!')),
+        ).clearSnackBars();
+        await tester.pumpAndSettle();
+
         // Wrong password displays readable FirebaseAuthException message.
         fakeAuth.onSignIn = (email, password) async {
           throw FirebaseAuthException(code: 'wrong-password');
         };
-        await tester.enterText(
-          find.widgetWithText(TextFormField, 'Email'),
-          'owner@peeder.test',
-        );
-        await tester.enterText(
-          find.widgetWithText(TextFormField, 'Password'),
-          'wrongpass',
-        );
-        await tester.tap(find.text('Sign In'));
+        await tester.enterText(passwordField, 'wrongpass');
+        await tester.tap(find.text('Sign in'));
         await tester.pumpAndSettle();
         expect(
           find.text('Incorrect password. Please try again.'),
@@ -176,7 +198,7 @@ void main() {
         // In-flight sign-in disables button and shows spinner.
         final completer = Completer<UserCredential>();
         fakeAuth.onSignIn = (email, password) => completer.future;
-        await tester.tap(find.text('Sign In'));
+        await tester.tap(find.text('Sign in'));
         await tester.pump();
         expect(find.byType(CircularProgressIndicator), findsOneWidget);
         final FilledButton submitButton = tester.widget<FilledButton>(
@@ -218,45 +240,40 @@ void main() {
         await tester.pumpAndSettle();
 
         // Navigate to Sign-Up screen.
-        await tester.tap(find.text('Create account'));
+        await tester.tap(find.text('Create an account'));
         await tester.pumpAndSettle();
-        expect(find.text('Join Peeder'), findsOneWidget);
+        expect(find.text('Create your account'), findsOneWidget);
 
-        // Mismatched confirm password triggers validation error.
-        await tester.enterText(
-          find.widgetWithText(TextFormField, 'Email'),
-          'newowner@peeder.test',
-        );
-        await tester.enterText(
-          find.widgetWithText(TextFormField, 'Password'),
-          'secret123',
-        );
-        await tester.enterText(
-          find.widgetWithText(TextFormField, 'Confirm password'),
-          'different123',
-        );
-        await tester.tap(find.widgetWithText(FilledButton, 'Create Account'));
+        // Mismatched confirm password triggers Figma validation error.
+        final emailField = find.byType(TextFormField).at(0);
+        final passwordField = find.byType(TextFormField).at(1);
+        final confirmField = find.byType(TextFormField).at(2);
+
+        await tester.enterText(emailField, 'newowner@peeder.test');
+        await tester.enterText(passwordField, 'secret123');
+        await tester.enterText(confirmField, 'different123');
+        await tester.tap(find.widgetWithText(FilledButton, 'Create account'));
         await tester.pump();
-        expect(find.text('Passwords do not match.'), findsOneWidget);
+        expect(find.text("Passwords don't match"), findsOneWidget);
         expect(fakeAuth.signUpCalls, 0);
 
         // Matching passwords create account and save email to RTDB.
-        await tester.enterText(
-          find.widgetWithText(TextFormField, 'Confirm password'),
-          'secret123',
-        );
-        await tester.tap(find.widgetWithText(FilledButton, 'Create Account'));
+        await tester.enterText(confirmField, 'secret123');
+        await tester.tap(find.widgetWithText(FilledButton, 'Create account'));
         await tester.pumpAndSettle();
 
         expect(fakeAuth.signUpCalls, 1);
-        expect(fakeProfiles.savedEmails['new-owner-uid'], 'newowner@peeder.test');
+        expect(
+          fakeProfiles.savedEmails['new-owner-uid'],
+          'newowner@peeder.test',
+        );
         expect(find.text('No feeder linked yet'), findsOneWidget);
         expect(find.text('new-owner-uid'), findsOneWidget);
       },
     );
 
     testWidgets(
-      'UnlinkedDeviceScreen copies UID and transitions live to AppShell when boundDeviceId appears',
+      'UnlinkedDeviceScreen copies UID, supports Check again, and transitions live to AppShell',
       (WidgetTester tester) async {
         String? copiedText;
         tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -297,13 +314,20 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('No feeder linked yet'), findsOneWidget);
+        expect(find.text('YOUR USER ID'), findsOneWidget);
         expect(find.text('uid-unlinked-42'), findsOneWidget);
 
         // Copy UID action copies to clipboard and displays snackbar.
-        await tester.tap(find.text('Copy User ID'));
+        await tester.tap(find.text('Copy'));
         await tester.pump();
         expect(copiedText, 'uid-unlinked-42');
         expect(find.text('User ID copied to clipboard'), findsOneWidget);
+
+        // Check again refreshes boundDeviceIdProvider.
+        final initialWatchCalls = fakeProfiles.watchCalls;
+        await tester.tap(find.text('Check again'));
+        await tester.pumpAndSettle();
+        expect(fakeProfiles.watchCalls, greaterThan(initialWatchCalls));
 
         // Admin provisions boundDeviceId in RTDB -> live transition to AppShell.
         fakeProfiles.boundDeviceController.add('feeder-001');
@@ -367,7 +391,7 @@ void main() {
         await tester.tap(find.byTooltip('Sign out'));
         await tester.pumpAndSettle();
         expect(fakeAuth.signOutCalls, 1);
-        expect(find.text('Sign in to Peeder'), findsOneWidget);
+        expect(find.text('Welcome back!'), findsOneWidget);
       },
     );
   });
