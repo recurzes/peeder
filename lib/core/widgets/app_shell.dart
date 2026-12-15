@@ -2,10 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/auth/data/auth_error_mapper.dart';
-import '../../features/auth/providers/auth_providers.dart';
 import '../../features/dashboard/presentation/dashboard_screen.dart';
 import '../../features/history/presentation/history_screen.dart';
 import '../../features/schedule/presentation/schedule_screen.dart';
+import '../notifications/fcm_providers.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
 
@@ -66,8 +66,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       _isSigningOut = true;
     });
     try {
-      await ref.read(authRepositoryProvider).signOut();
-      ref.read(selectedTabProvider.notifier).setTab(AppTabIndex.home);
+      await signOutWithFcmCleanup(ref);
     } on Object catch (error) {
       if (!mounted) {
         return;

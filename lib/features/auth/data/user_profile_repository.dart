@@ -19,6 +19,19 @@ class UserProfileRepository {
     return _database.ref(RtdbPaths.userEmail(uid)).set(normalizedEmail);
   }
 
+  /// Persists the device's FCM registration token at `/users/{uid}/fcmToken`
+  /// without touching `/users/{uid}/boundDeviceId`.
+  Future<void> saveFcmToken(String uid, String token) {
+    return _database.ref(RtdbPaths.userFcmToken(uid)).set(token.trim());
+  }
+
+  /// Clears `/users/{uid}/fcmToken` to `""` before sign-out so signed-out
+  /// devices never receive push alerts (matches `database.rules.json`
+  /// `newData.isString()` and `docs/rtdb-contract.md`).
+  Future<void> clearFcmToken(String uid) {
+    return _database.ref(RtdbPaths.userFcmToken(uid)).set('');
+  }
+
   /// Streams `/users/{uid}/boundDeviceId` in real time.
   ///
   /// Emits `null` when no feeder is linked or when the stored value is empty.
