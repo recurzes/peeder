@@ -1,0 +1,14 @@
+{
+  "name": "peeder-fake-feeder",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Standalone Firebase RTDB ESP32 telemetry & presence simulator for Peeder V1.",
+  "type": "module",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7",
+    "firebase": "^11.3.1"
+  }
+}
