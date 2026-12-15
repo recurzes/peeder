@@ -26,6 +26,7 @@ While running, type any command into the terminal to test live Dashboard reactio
 - `water <OK|LOW|REFILLING|FAULT>` — cycle `waterState` immediately
 - `tilt <on|off>` — toggle `tiltAlertActive` (turning `on` also activates `buzzerActive`)
 - `buzzer <on|off>` — toggle `buzzerActive`
+- `busy <on|off>` — toggle `reported_state/motorBusy` to test Feed Now & water queue lockouts
 - `pause` / `resume` — pause or resume the 15s heartbeat to test 45s offline staleness detection
 - `status` — print current simulated telemetry and synced config state
 - `help` — list available commands
@@ -38,3 +39,11 @@ While running, the simulator watches `/devices/{deviceId}/desired_config`. Whene
 1. Logs the received `schedules`, `portionSteps`, and `autoWaterEnabled` values (plus warnings if any field is out of bounds).
 2. Waits `CONFIG_SYNC_DELAY_MS` (default `1000 ms`) to simulate ESP32 NVS flash persistence.
 3. Writes `configSyncedAt: desiredConfig.updatedAt` and the current local `rtcTimeIso` to `/devices/{deviceId}/reported_state` (never mutating `desired_config`).
+
+## Manual Feed Command Simulation
+
+While running, the simulator watches `/devices/{deviceId}/commands/manualFeed`:
+
+1. Hydrates `lastHandledManualFeedId` from `reported_state/lastCommand.commandId` on startup so already-processed commands are never re-run.
+2. Checks command age (`Date.now() - createdAt > 30000 ms`). Stale commands report `reported_state/lastCommand = { commandId, status: "EXPIRED" }` without running the motor or writing a log.
+3. For fresh commands, sets `reported_state/motorBusy = true` for `FEED_DURATION_MS` (default `3000 ms`), then clears `motorBusy = false`, reports `{ commandId, status: "EXECUTED" }`, decrements `foodLevelPct` slightly, and appends a `FEED_MANUAL` entry under `/devices/{deviceId}/logs`.
