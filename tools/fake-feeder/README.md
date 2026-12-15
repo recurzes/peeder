@@ -47,3 +47,8 @@ While running, the simulator watches `/devices/{deviceId}/commands/manualFeed`:
 1. Hydrates `lastHandledManualFeedId` from `reported_state/lastCommand.commandId` on startup so already-processed commands are never re-run.
 2. Checks command age (`Date.now() - createdAt > 30000 ms`). Stale commands report `reported_state/lastCommand = { commandId, status: "EXPIRED" }` without running the motor or writing a log.
 3. For fresh commands, sets `reported_state/motorBusy = true` for `FEED_DURATION_MS` (default `3000 ms`), then clears `motorBusy = false`, reports `{ commandId, status: "EXECUTED" }`, decrements `foodLevelPct` slightly, and appends a `FEED_MANUAL` entry under `/devices/{deviceId}/logs`.
+
+## Silence Alarm & Water Fault Recovery Simulation
+
+- **Silence Alarm (`/devices/{deviceId}/commands/silenceAlarm`)**: Deduplicates by `commandId`, expires commands older than 30 seconds (`EXPIRED`) without clearing the buzzer, and for fresh commands sets `telemetry/buzzerActive = false` and reports `{ commandId, status: "EXECUTED" }`.
+- **Water Fault Recovery (`water FAULT` → Resume Auto Refill)**: When in `waterState = "FAULT"`, acknowledging `desired_config/autoWaterEnabled = false` followed by `autoWaterEnabled = true` clears the fault back to `waterState = "OK"` and logs a `WATER_REFILLED` entry.
