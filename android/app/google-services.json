@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "107832450779",
+    "project_id": "peeder-4c20e",
+    "firebase_url": "https://peeder-4c20e-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "storage_bucket": "peeder-4c20e.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:107832450779:android:85d453a8a72a0af578f6fe",
+        "android_client_info": {
+          "package_name": "com.peeder.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD7Lt3aq-JwoboKcxiusYF_D3ROaELDeoc"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
