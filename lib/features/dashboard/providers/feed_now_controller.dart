@@ -9,6 +9,7 @@ import '../../auth/providers/auth_providers.dart';
 import '../../schedule/domain/reported_state.dart';
 import '../../schedule/providers/config_providers.dart';
 import '../data/command_repository.dart';
+import '../domain/telemetry.dart';
 import 'telemetry_providers.dart';
 
 /// Lifecycle outcome for the **Feed Now** manual dispense workflow.
@@ -105,6 +106,18 @@ class FeedNowController extends Notifier<FeedNowState> {
   Timer? _timeoutTimer;
   int _generation = 0;
 
+  @protected
+  Future<String> send(CommandRepository repository, String deviceId) =>
+      repository.sendManualFeed(deviceId);
+
+  // Both commands report through the single `reported_state/lastCommand`
+  // slot, so only one may be in flight.
+  @protected
+  bool get canSend => !ref.read(dispenseWaterControllerProvider).isPending;
+
+  @protected
+  String get successMessage => 'Meal dispensed!';
+
   @override
   FeedNowState build() {
     // Reset any pending command & timer whenever the bound feeder changes.
@@ -142,7 +155,9 @@ class FeedNowController extends Notifier<FeedNowState> {
     if (state.isPending) {
       return;
     }
-    if (!ref.read(isFeederOnlineProvider) || ref.read(motorBusyProvider)) {
+    if (!ref.read(isFeederOnlineProvider) ||
+        ref.read(motorBusyProvider) ||
+        !canSend) {
       return;
     }
 
@@ -165,9 +180,10 @@ class FeedNowController extends Notifier<FeedNowState> {
     );
 
     try {
-      final commandId = await ref
-          .read(commandRepositoryProvider)
-          .sendManualFeed(deviceId);
+      final commandId = await send(
+        ref.read(commandRepositoryProvider),
+        deviceId,
+      );
 
       if (_generation != activeGeneration) {
         return;
@@ -247,7 +263,7 @@ class FeedNowController extends Notifier<FeedNowState> {
         isSending: false,
         clearPendingCommandId: true,
         outcome: FeedNowOutcome.executed,
-        feedbackMessage: 'Meal dispensed!',
+        feedbackMessage: successMessage,
         feedbackVersion: state.feedbackVersion + 1,
       );
     }
@@ -263,4 +279,29 @@ class FeedNowController extends Notifier<FeedNowState> {
 final feedNowControllerProvider =
     NotifierProvider<FeedNowController, FeedNowState>(
       FeedNowController.new,
+    );
+
+/// **Dispense water** reuses the Feed Now command lifecycle on the
+/// `commands/manualWater` channel.
+class DispenseWaterController extends FeedNowController {
+  @override
+  Future<String> send(CommandRepository repository, String deviceId) =>
+      repository.sendManualWater(deviceId);
+
+  @override
+  bool get canSend =>
+      !ref.read(feedNowControllerProvider).isPending &&
+      ref.read(telemetryProvider).asData?.value?.waterState == WaterState.low;
+
+  // The feeder reports EXECUTED even when the 15s valve cutoff fired.
+  @override
+  String get successMessage =>
+      ref.read(telemetryProvider).asData?.value?.waterState == WaterState.ok
+      ? 'Water bowl refilled'
+      : 'Bowl did not fill. Check the water reservoir.';
+}
+
+final dispenseWaterControllerProvider =
+    NotifierProvider<DispenseWaterController, FeedNowState>(
+      DispenseWaterController.new,
     );

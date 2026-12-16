@@ -29,6 +29,9 @@ class _DrillCommandRepo implements CommandRepository {
   }
 
   @override
+  Future<String> sendManualWater(String deviceId) async => 'drill-water-1';
+
+  @override
   Future<String> sendSilenceAlarm(String deviceId) async {
     _counter++;
     final id = 'drill-silence-$_counter';

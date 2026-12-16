@@ -21,6 +21,9 @@ class FeedNowButton extends ConsumerWidget {
     final feedState = ref.watch(feedNowControllerProvider);
     final isOnline = ref.watch(isFeederOnlineProvider);
     final motorBusy = ref.watch(motorBusyProvider);
+    final waterPending = ref.watch(
+      dispenseWaterControllerProvider.select((s) => s.isPending),
+    );
 
     ref.listen<FeedNowState>(feedNowControllerProvider, (previous, next) {
       if (next.feedbackVersion != previous?.feedbackVersion &&
@@ -70,6 +73,14 @@ class FeedNowButton extends ConsumerWidget {
           feedState.feedbackMessage ??
           'Remote feeding is unavailable while offline';
       captionColor = _outcomeColor(feedState.outcome, statusColors);
+    } else if (waterPending) {
+      button = const PeederPrimaryButton(
+        label: 'Feed now',
+        icon: Icons.pets_rounded,
+        onPressed: null,
+      );
+      caption = 'Available once the water refill finishes';
+      captionColor = statusColors.textMuted;
     } else if (isDispensing) {
       button = FilledButton(
         onPressed: null,

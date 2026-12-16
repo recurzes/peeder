@@ -21,6 +21,8 @@ abstract final class RtdbPaths {
       '$devices/$deviceId/reported_state';
   static String manualFeedCommand(String deviceId) =>
       '$devices/$deviceId/commands/manualFeed';
+  static String manualWaterCommand(String deviceId) =>
+      '$devices/$deviceId/commands/manualWater';
   static String silenceAlarmCommand(String deviceId) =>
       '$devices/$deviceId/commands/silenceAlarm';
   static String telemetry(String deviceId) => '$devices/$deviceId/telemetry';
