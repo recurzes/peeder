@@ -16,18 +16,17 @@
 #include "secrets.h"
 
 // --- Pin Configuration ---
-const int TRIG_PIN      = 32;
-const int ECHO_PIN      = 35;
-const int SERVO_PIN     = 25;
-const int ALERT_LED_PIN = 2;   // ESP32 onboard blue LED for standalone low-food warning
+const int TRIG_PIN  = 32;
+const int ECHO_PIN  = 35;
+const int SERVO_PIN = 18;
 
 // --- Hopper Calibration ---
 const float CONTAINER_HEIGHT_CM   = 16.0f; // Distance from sensor face to empty floor (16.0 cm)
 const float LOW_FOOD_THRESHOLD_CM = 3.0f;  // Send STATUS: LOW & lock servo below 3.0 cm food left
 
 // --- Servo Gate Calibration ---
-const int CLOSED_ANGLE             = 30;
-const int OPEN_ANGLE               = 120;
+int closedAngle                    = 0;   // Default 0 deg home position (adjustable live via Serial)
+const int OPEN_ANGLE               = 100; // Opening angle fixed at 100 degrees
 const unsigned long DISPENSE_OPEN_MS = 800; // Duration gate stays open per portion
 
 // --- App contract (docs/rtdb-contract.md) ---
@@ -40,9 +39,7 @@ const time_t MIN_VALID_EPOCH           = 1700000000; // before this, NTP has not
 // --- State Tracking ---
 Servo dispenserServo;
 unsigned long lastStatusMs   = 0;
-unsigned long lastLedBlinkMs = 0;
 unsigned long lastTelemetryMs = 0;
-bool ledState                = false;
 bool forceTelemetry          = false;
 
 int lowFoodConfirmCount      = 0;
@@ -207,12 +204,12 @@ float readMedianDistanceCm() {
 }
 
 void dispensePortion() {
-  Serial.println(">> DISPENSING: Opening gate...");
+  Serial.printf(">> DISPENSING: Opening gate (%d deg)...\n", OPEN_ANGLE);
   dispenserServo.write(OPEN_ANGLE);
   waitMs(DISPENSE_OPEN_MS);
 
-  Serial.println(">> DISPENSING: Closing gate...");
-  dispenserServo.write(CLOSED_ANGLE);
+  Serial.printf(">> DISPENSING: Closing gate (%d deg)...\n", closedAngle);
+  dispenserServo.write(closedAngle);
   waitMs(600); // Allow mechanical vibration and power rail to settle
 }
 
@@ -338,7 +335,9 @@ void printStatus() {
   Serial.print(lastFoodLeftCm, 1);
   Serial.print(" cm (");
   Serial.print(fillPct, 0);
-  Serial.print("%) | ");
+  Serial.print("%) | Closed: ");
+  Serial.print(closedAngle);
+  Serial.print(" deg | ");
   Serial.print(timeValid() ? rtcIso() : String("clock not set"));
   Serial.print(" | Slots: ");
   Serial.print(slotCount);
@@ -394,48 +393,52 @@ void connectCloud() {
 
 void setup() {
   Serial.begin(115200);
+  Serial.setTimeout(50);
   delay(300);
 
   pinMode(TRIG_PIN, OUTPUT);
   pinMode(ECHO_PIN, INPUT);
-  pinMode(ALERT_LED_PIN, OUTPUT);
-  digitalWrite(ALERT_LED_PIN, LOW);
 
   ESP32PWM::allocateTimer(0);
   dispenserServo.setPeriodHertz(50);
   dispenserServo.attach(SERVO_PIN, 500, 2400);
-  dispenserServo.write(CLOSED_ANGLE);
+  dispenserServo.write(closedAngle);
   delay(400);
 
   loadNvs();
   Serial.println("\n=== PEEDER FEEDER (16.0 cm Container | < 3.0 cm Low Threshold) ===");
   Serial.printf("Device: %s | Saved slots: %d | Portion: %d\n", DEVICE_ID, slotCount, portionCount());
-  Serial.println("Commands: Send 'T' to trigger test dispense | Send 'S' for instant status");
+  Serial.println("Commands: 'T' = Test Dispense | 'S' = Status | 'C0'-'C90' = Set Closed Angle | '+' / '-' = Nudge 2 deg");
   connectCloud();
 }
 
 void loop() {
   app.loop();
 
-  // 1. Handle physical LED blinking when status is LOW
-  if (isLowFoodLocked && (millis() - lastLedBlinkMs >= 250)) {
-    ledState = !ledState;
-    digitalWrite(ALERT_LED_PIN, ledState ? HIGH : LOW);
-    lastLedBlinkMs = millis();
-  } else if (!isLowFoodLocked && ledState) {
-    ledState = false;
-    digitalWrite(ALERT_LED_PIN, LOW);
-  }
-
-  // 2. Check Serial commands for testing
+  // Serial commands for testing and gate calibration
   if (Serial.available() > 0) {
-    char cmd = toupper(Serial.read());
-    if (cmd == 'T') {
+    String input = Serial.readStringUntil('\n');
+    input.trim();
+    input.toUpperCase();
+
+    int newAngle = -1;
+    if (input == "T") {
       Serial.println("\n[CMD] Manual test dispense requested...");
       if (canDispense()) dispensePortion();
-      else Serial.println(">> BLOCKED: STATUS: LOW (Cannot dispense while food is below 3.0 cm)");
-    } else if (cmd == 'S') {
+      else Serial.println(">> BLOCKED: STATUS: LOW or SENSOR ERROR (Cannot dispense)");
+    } else if (input == "S") {
       lastStatusMs = 0; // Force immediate status print
+    } else if (input == "+") {
+      newAngle = closedAngle + 2;
+    } else if (input == "-") {
+      newAngle = max(0, closedAngle - 2);
+    } else if (input.startsWith("C") && input.length() > 1) {
+      newAngle = max(0L, input.substring(1).toInt());
+    }
+    if (newAngle >= 0) {
+      closedAngle = constrain(newAngle, 0, OPEN_ANGLE - 10);
+      dispenserServo.write(closedAngle);
+      Serial.printf(">> Closed angle: %d deg (update 'closedAngle' at top of code to keep after reboot)\n", closedAngle);
     }
   }
 

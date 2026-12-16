@@ -1,6 +1,6 @@
 # Peeder ESP32 firmware
 
-`peeder_feeder/` is the feeder sketch: HC-SR04 food level, servo gate, onboard LED low-food warning, connected to the app through Firebase RTDB ([docs/rtdb-contract.md](../docs/rtdb-contract.md)).
+`peeder_feeder/` is the feeder sketch: HC-SR04 food level (TRIG 32, ECHO 35), servo gate (GPIO 18), connected to the app through Firebase RTDB ([docs/rtdb-contract.md](../docs/rtdb-contract.md)).
 
 This unit has **food hardware only**. It always reports `waterState: "OK"` with no tilt and no buzzer; `manualWater` and `silenceAlarm` commands are acknowledged but move nothing.
 
@@ -21,4 +21,4 @@ This unit has **food hardware only**. It always reports `waterState: "OK"` with 
 - Until the app saves a schedule, the feeder has no slots and does not feed on its own. Save one in the app's Schedule tab, and it shows **Synced to Feeder**.
 - **Feed Now** opens the gate `portionSteps / 2048` times (1–5) and adds a History entry.
 - Schedules are saved in flash and keep running without Wi-Fi, but the ESP32 has no RTC. After a power loss it needs Wi-Fi once to get the time from NTP before scheduled feeds resume.
-- Serial commands: `T` = one test dispense, `S` = status now.
+- Serial commands: `T` = one test dispense, `S` = status now, `C0`–`C90` = set the closed angle, `+` / `-` = nudge it 2°. The angle resets on reboot; edit `closedAngle` in the sketch to keep it.
