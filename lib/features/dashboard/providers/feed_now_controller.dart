@@ -118,6 +118,9 @@ class FeedNowController extends Notifier<FeedNowState> {
   @protected
   String get successMessage => 'Meal dispensed!';
 
+  @protected
+  Duration get timeout => ref.read(feedNowTimeoutProvider);
+
   @override
   FeedNowState build() {
     // Reset any pending command & timer whenever the bound feeder changes.
@@ -217,7 +220,6 @@ class FeedNowController extends Notifier<FeedNowState> {
 
   void _startTimeoutTimer(int activeGeneration) {
     _cancelTimer();
-    final timeout = ref.read(feedNowTimeoutProvider);
     _timeoutTimer = Timer(timeout, () {
       if (_generation != activeGeneration || state.pendingCommandId == null) {
         return;
@@ -293,7 +295,11 @@ class DispenseWaterController extends FeedNowController {
       !ref.read(feedNowControllerProvider).isPending &&
       ref.read(telemetryProvider).asData?.value?.waterState == WaterState.low;
 
-  // The feeder reports EXECUTED even when the 15s valve cutoff fired.
+  // A refill can run for 30s before the feeder reports back.
+  @override
+  Duration get timeout => super.timeout + const Duration(seconds: 25);
+
+  // The feeder reports EXECUTED even when the 30s valve cutoff fired.
   @override
   String get successMessage =>
       ref.read(telemetryProvider).asData?.value?.waterState == WaterState.ok

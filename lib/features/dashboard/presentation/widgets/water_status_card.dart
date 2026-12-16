@@ -58,7 +58,7 @@ class WaterStatusCard extends StatelessWidget {
           WaterState.fault => (
             'Fault',
             StatusTone.fault,
-            'Refill timed out (15 s)',
+            'Refill timed out (30 s)',
           ),
           WaterState.unknown => (
             'Unknown',

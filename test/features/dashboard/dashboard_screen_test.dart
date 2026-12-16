@@ -182,7 +182,7 @@ void main() {
         expect(find.text('Low'), findsOneWidget);
         expect(find.text('Refill the hopper soon'), findsOneWidget);
         expect(find.text('Fault'), findsOneWidget);
-        expect(find.text('Refill timed out (15 s)'), findsOneWidget);
+        expect(find.text('Refill timed out (30 s)'), findsOneWidget);
 
         // Back online with REFILLING state
         repo.telemetryController.add(
