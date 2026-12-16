@@ -49,6 +49,7 @@ android/app/release/
 .env.*
 !.env.example
 !**/.env.example
+firmware/**/secrets.h
 *service-account*.json
 *firebase-adminsdk*.json
 .firebase/
