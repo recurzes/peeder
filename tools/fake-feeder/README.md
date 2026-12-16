@@ -51,4 +51,5 @@ While running, the simulator watches `/devices/{deviceId}/commands/manualFeed`:
 ## Silence Alarm & Water Fault Recovery Simulation
 
 - **Silence Alarm (`/devices/{deviceId}/commands/silenceAlarm`)**: Deduplicates by `commandId`, expires commands older than 30 seconds (`EXPIRED`) without clearing the buzzer, and for fresh commands sets `telemetry/buzzerActive = false` and reports `{ commandId, status: "EXECUTED" }`.
+- **Manual Water (`/devices/{deviceId}/commands/manualWater`)**: Deduplicates and expires like the other commands. When `waterState = "LOW"` and the motor is free, simulates `REFILLING` for `FEED_DURATION_MS`, then sets `OK`, logs `WATER_REFILLED`, and reports `EXECUTED` last. Otherwise reports `EXECUTED` without opening the valve. Try it with `water LOW` and auto refill off.
 - **Water Fault Recovery (`water FAULT` → Resume Auto Refill)**: When in `waterState = "FAULT"`, acknowledging `desired_config/autoWaterEnabled = false` followed by `autoWaterEnabled = true` clears the fault back to `waterState = "OK"` and logs a `WATER_REFILLED` entry.

@@ -21,6 +21,7 @@ Execute this checklist with `tools/fake-feeder` **completely stopped** and the p
 | 1 | **Telemetry Stream** | `Feeder online`, `lastSeenAt` heartbeat every 15s, live HC-SR04 `foodLevelPct`, and analog `waterState` update in app. | [ ] | |
 | 2 | **Settings Sync** | Save schedules, portion rotations, and `autoWaterEnabled` → badge flips `Waiting for feeder` → `Synced to Feeder`; Serial Monitor confirms NVS write. | [ ] | |
 | 3 | **Manual Feed Now** | Tap `Feed now` → button locks in `Dispensing…` → stepper rotates exact portion → unlocks with `Meal dispensed!` → `FEED_MANUAL` appears live at top of History. | [ ] | |
+| 3a | **Manual Dispense Water** | Turn auto refill off, lower the bowl to `LOW` → tap `Dispense water` → `Refilling…` → valve opens until the sensor reads `OK` (15 s max) → `Water bowl refilled` → `WATER_REFILLED` in History. With an empty reservoir: valve closes at 15 s, `FAULT`, app shows `Bowl did not fill`. | [ ] | |
 | 4 | **Alerts & Silence Alarm** | Trigger tilt or low-food alarm → banner + 5V buzzer + FCM push arrive → tap `Silence alarm` → physical 5V buzzer stops. | [ ] | |
 | 5 | **Sign-Out Privacy** | Sign out → `/users/{uid}/fcmToken` clears to `""` → subsequent hardware alert sends zero push notifications to phone. | [ ] | |
 
