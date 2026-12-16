@@ -36,6 +36,14 @@ class _FakeCommandRepository implements CommandRepository {
     return id;
   }
 
+  final List<String> waterDeviceIds = <String>[];
+
+  @override
+  Future<String> sendManualWater(String deviceId) async {
+    waterDeviceIds.add(deviceId);
+    return 'water-test-${waterDeviceIds.length}';
+  }
+
   @override
   Future<String> sendSilenceAlarm(String deviceId) async {
     _counter++;
@@ -389,5 +397,142 @@ void main() {
         await tester.pump();
       },
     );
+  });
+
+  group('Dispense water button', () {
+    final lowTelemetry = onlineTelemetry.copyWith(waterState: WaterState.low);
+    const idle = ReportedState(configSyncedAt: nowMs);
+
+    Future<void> expectBlocked(
+      WidgetTester tester, {
+      required Telemetry telemetry,
+      ReportedState reported = idle,
+    }) async {
+      final commands = _FakeCommandRepository();
+      await tester.pumpWidget(
+        _wrapDashboard(
+          commandRepository: commands,
+          telemetryStream: Stream<Telemetry?>.value(telemetry),
+          reportedStateStream: Stream<ReportedState?>.value(reported),
+          fixedNowMs: nowMs,
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      final finder = find.byType(OutlinedButton, skipOffstage: false);
+      expect(tester.widget<OutlinedButton>(finder).onPressed, isNull);
+
+      // The controller must refuse too, not just the widget.
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(DashboardScreen)),
+      );
+      await container
+          .read(dispenseWaterControllerProvider.notifier)
+          .triggerFeedNow();
+      expect(commands.waterDeviceIds, isEmpty);
+    }
+
+    testWidgets('blocked when the bowl is already OK', (tester) async {
+      await expectBlocked(tester, telemetry: onlineTelemetry);
+    });
+
+    testWidgets('blocked when offline', (tester) async {
+      await expectBlocked(
+        tester,
+        telemetry: offlineTelemetry.copyWith(waterState: WaterState.low),
+      );
+    });
+
+    testWidgets('blocked while motorBusy', (tester) async {
+      await expectBlocked(
+        tester,
+        telemetry: lowTelemetry,
+        reported: const ReportedState(configSyncedAt: nowMs, motorBusy: true),
+      );
+    });
+
+    testWidgets('feed and water lock each other out while pending', (
+      tester,
+    ) async {
+      final commands = _FakeCommandRepository();
+      await tester.pumpWidget(
+        _wrapDashboard(
+          commandRepository: commands,
+          telemetryStream: Stream<Telemetry?>.value(lowTelemetry),
+          reportedStateStream: Stream<ReportedState?>.value(idle),
+          fixedNowMs: nowMs,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(DashboardScreen)),
+      );
+      final feed = container.read(feedNowControllerProvider.notifier);
+      final water = container.read(dispenseWaterControllerProvider.notifier);
+
+      await feed.triggerFeedNow();
+      await water.triggerFeedNow();
+      expect(commands.sentDeviceIds, hasLength(1));
+      expect(commands.waterDeviceIds, isEmpty);
+
+      await tester.pump(const Duration(seconds: 36));
+      await water.triggerFeedNow();
+      await feed.triggerFeedNow();
+      expect(commands.waterDeviceIds, hasLength(1));
+      expect(commands.sentDeviceIds, hasLength(1));
+
+      await tester.pump(const Duration(seconds: 36));
+      await tester.pumpAndSettle();
+    });
+
+    for (final (result, message) in [
+      (WaterState.ok, 'Water bowl refilled'),
+      (WaterState.fault, 'Bowl did not fill. Check the water reservoir.'),
+    ]) {
+      testWidgets('sends when LOW and reports "$message"', (tester) async {
+        final commands = _FakeCommandRepository();
+        final telemetry = StreamController<Telemetry?>();
+        final reported = StreamController<ReportedState?>();
+        addTearDown(() {
+          unawaited(telemetry.close());
+          unawaited(reported.close());
+        });
+        telemetry.add(lowTelemetry);
+        reported.add(idle);
+
+        await tester.pumpWidget(
+          _wrapDashboard(
+            commandRepository: commands,
+            telemetryStream: telemetry.stream,
+            reportedStateStream: reported.stream,
+            fixedNowMs: nowMs,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.scrollUntilVisible(find.text('Dispense water'), 100);
+        await tester.tap(find.text('Dispense water'));
+        await tester.pump();
+        expect(commands.waterDeviceIds, <String>['feeder-001']);
+        expect(find.text('Refilling…'), findsOneWidget);
+
+        telemetry.add(onlineTelemetry.copyWith(waterState: result));
+        await tester.pump();
+        await tester.pump();
+        reported.add(
+          const ReportedState(
+            configSyncedAt: nowMs,
+            lastCommand: LastCommandResult(
+              commandId: 'water-test-1',
+              status: CommandStatus.executed,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text(message), findsWidgets);
+      });
+    }
   });
 }

@@ -10,7 +10,9 @@ import '../../auth/providers/auth_providers.dart';
 import '../../schedule/presentation/widgets/sync_status_badge.dart';
 import '../../schedule/providers/config_providers.dart';
 import '../domain/telemetry.dart';
+import '../providers/feed_now_controller.dart';
 import '../providers/telemetry_providers.dart';
+import 'widgets/dispense_water_button.dart';
 import 'widgets/feed_now_button.dart';
 import 'widgets/food_gauge_card.dart';
 import 'widgets/offline_banner.dart';
@@ -82,6 +84,17 @@ class _DashboardBody extends ConsumerWidget {
         ref.watch(desiredConfigProvider).asData?.value.autoWaterEnabled ?? true;
     final motorBusy = ref.watch(motorBusyProvider);
 
+    // Listened here, not in DispenseWaterButton: that button unmounts on FAULT,
+    // which is exactly when the failure message arrives.
+    ref.listen<FeedNowState>(dispenseWaterControllerProvider, (previous, next) {
+      if (next.feedbackVersion != previous?.feedbackVersion &&
+          next.feedbackMessage != null) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(next.feedbackMessage!)));
+      }
+    });
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.lg,
@@ -138,7 +151,7 @@ class _DashboardBody extends ConsumerWidget {
           motorBusy: motorBusy,
           footer: telemetry.waterState == WaterState.fault
               ? const WaterFaultFooter()
-              : null,
+              : const DispenseWaterButton(),
         ),
         const SizedBox(height: AppSpacing.lg),
         const FeedNowButton(),

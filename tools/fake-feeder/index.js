@@ -83,6 +83,7 @@ const state = {
   waterFaultResetSynced: false,
   lastHandledManualFeedId: null,
   lastHandledSilenceAlarmId: null,
+  lastHandledManualWaterId: null,
   lastCommand: null,
 };
 
@@ -119,6 +120,7 @@ const isOnlineRef = ref(db, `devices/${deviceId}/telemetry/isOnline`);
 const desiredConfigRef = ref(db, `devices/${deviceId}/desired_config`);
 const reportedStateRef = ref(db, `devices/${deviceId}/reported_state`);
 const manualFeedRef = ref(db, `devices/${deviceId}/commands/manualFeed`);
+const manualWaterRef = ref(db, `devices/${deviceId}/commands/manualWater`);
 const silenceAlarmRef = ref(db, `devices/${deviceId}/commands/silenceAlarm`);
 const logsRef = ref(db, `devices/${deviceId}/logs`);
 const connectedRef = ref(db, '.info/connected');
@@ -563,6 +565,72 @@ function startSilenceAlarmListener() {
   });
 }
 
+// Manual refill: opens the valve only when LOW and the motor is free; with an
+// OK/FAULT bowl it reports EXECUTED without moving anything.
+async function handleManualWaterCommand(command) {
+  if (isShuttingDown || !command || typeof command !== 'object') {
+    return;
+  }
+  const commandId = typeof command.commandId === 'string' ? command.commandId.trim() : '';
+  const createdAt = command.createdAt;
+  if (!commandId || command.type !== 'MANUAL_WATER' || commandId === state.lastHandledManualWaterId) {
+    return;
+  }
+  if (typeof createdAt !== 'number' || !Number.isFinite(createdAt) || createdAt <= 0) {
+    return;
+  }
+  state.lastHandledManualWaterId = commandId;
+  const report = async (status) => {
+    const lastCommand = { commandId, status };
+    await update(reportedStateRef, { lastCommand, rtcTimeIso: formatLocalRtcIso(new Date()) });
+    state.lastCommand = lastCommand;
+    console.log(`[${new Date().toISOString()}] (cmd:manualWater) ${status} commandId=${commandId} water=${state.waterState}`);
+  };
+
+  try {
+    if (Date.now() - createdAt > COMMAND_EXPIRY_MS) {
+      await report('EXPIRED');
+      return;
+    }
+    if (state.waterState !== 'LOW' || state.motorBusy) {
+      await report('EXECUTED');
+      return;
+    }
+
+    state.motorBusy = true;
+    state.waterState = 'REFILLING';
+    await update(reportedStateRef, { motorBusy: true });
+    await publishTelemetry('cmd:manualWater');
+    await new Promise((resolve) => setTimeout(resolve, feedDurationMs));
+    if (isShuttingDown) {
+      return;
+    }
+
+    state.motorBusy = false;
+    state.waterState = 'OK';
+    await update(reportedStateRef, { motorBusy: false });
+    await publishTelemetry('cmd:manualWater');
+    await push(logsRef, {
+      type: 'WATER_REFILLED',
+      message: 'Manual refill — water bowl OK',
+      timestamp: serverTimestamp(),
+    });
+    // lastCommand last, so the app reads the final waterState when it resolves.
+    await report('EXECUTED');
+  } catch (err) {
+    state.motorBusy = false;
+    console.error(`[${new Date().toISOString()}] Failed manualWater:`, err.message || err);
+  }
+}
+
+function startManualWaterListener() {
+  onValue(manualWaterRef, (snapshot) => {
+    if (!isShuttingDown) {
+      void handleManualWaterCommand(snapshot.val());
+    }
+  });
+}
+
 function startHeartbeat() {
   if (heartbeatTimer) {
     clearInterval(heartbeatTimer);
@@ -789,6 +857,7 @@ async function main() {
     if (typeof existingLastId === 'string' && existingLastId.trim()) {
       state.lastHandledManualFeedId = existingLastId.trim();
       state.lastHandledSilenceAlarmId = existingLastId.trim();
+      state.lastHandledManualWaterId = existingLastId.trim();
       console.log(
         `Hydrated lastHandledCommandId=${existingLastId.trim()} from reported_state.`,
       );
@@ -803,6 +872,7 @@ async function main() {
   startConfigListener();
   startManualFeedListener();
   startSilenceAlarmListener();
+  startManualWaterListener();
   startHeartbeat();
   startCli();
 }

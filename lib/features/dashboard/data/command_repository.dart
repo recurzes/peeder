@@ -32,6 +32,7 @@ class CommandRepository {
   }) : _idGenerator = idGenerator ?? generateCommandId;
 
   static const String manualFeedType = 'MANUAL_FEED';
+  static const String manualWaterType = 'MANUAL_WATER';
   static const String silenceAlarmType = 'SILENCE_ALARM';
 
   final FirebaseDatabase _database;
@@ -50,6 +51,21 @@ class CommandRepository {
     };
 
     await _database.ref(RtdbPaths.manualFeedCommand(deviceId)).set(payload);
+    return commandId;
+  }
+
+  /// Sends a one-shot `MANUAL_WATER` command to
+  /// `/devices/{deviceId}/commands/manualWater`, returning the generated
+  /// `commandId`.
+  Future<String> sendManualWater(String deviceId) async {
+    final commandId = _idGenerator();
+    final payload = <String, Object?>{
+      'commandId': commandId,
+      'type': manualWaterType,
+      'createdAt': ServerValue.timestamp,
+    };
+
+    await _database.ref(RtdbPaths.manualWaterCommand(deviceId)).set(payload);
     return commandId;
   }
 

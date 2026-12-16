@@ -81,6 +81,21 @@
               ".validate": false
             }
           },
+          "manualWater": {
+            ".write": "auth != null && root.child('users').child(auth.uid).child('boundDeviceId').val() === $deviceId",
+            "commandId": {
+              ".validate": "newData.isString() && newData.val().length > 0"
+            },
+            "type": {
+              ".validate": "newData.isString() && newData.val() === 'MANUAL_WATER'"
+            },
+            "createdAt": {
+              ".validate": "newData.isNumber() && newData.val() > 0"
+            },
+            "$other": {
+              ".validate": false
+            }
+          },
           "silenceAlarm": {
             ".write": "auth != null && root.child('users').child(auth.uid).child('boundDeviceId').val() === $deviceId",
             "commandId": {

@@ -43,6 +43,7 @@ To prevent concurrent modification bugs and enforce least-privilege security rul
 | `/devices/{deviceId}/desired_config` | Owner, Device | **Flutter App (Owner) only** | Written atomically in a single `update()` call. |
 | `/devices/{deviceId}/commands/manualFeed` | Owner, Device | **Flutter App (Owner) only** | Separate path so it cannot clobber `silenceAlarm`. |
 | `/devices/{deviceId}/commands/silenceAlarm` | Owner, Device | **Flutter App (Owner) only** | Separate path so it cannot clobber `manualFeed`. |
+| `/devices/{deviceId}/commands/manualWater` | Owner, Device | **Flutter App (Owner) only** | Manual bowl refill; separate path like the other commands. |
 | `/devices/{deviceId}/reported_state` | Owner, Device | **ESP32 (Device account) only** | Sync acknowledgment, RTC diagnostic, `motorBusy`, and `lastCommand` result. |
 | `/devices/{deviceId}/telemetry` | Owner, Device, Cloud Functions | **ESP32 (Device account) only** | Presence (`isOnline`, `lastSeenAt`) and live sensor/alarm snapshot. |
 | `/devices/{deviceId}/logs/{logId}` | Owner, Device | **ESP32 (Device account) only** | Append-only event log; indexed on `timestamp`. |
@@ -126,6 +127,14 @@ The ESP32 **never** writes to `/commands/*`; it reports completion solely via `/
 | `type` | `string` (enum) | Yes | `"MANUAL_FEED"` | Owner | Command discriminator. |
 | `createdAt` | `integer` | Yes | Epoch ms via `ServerValue.timestamp` | Owner | Server creation time; ESP32 expires commands older than **30 seconds**. |
 
+#### 3.5.1a `/devices/{deviceId}/commands/manualWater`
+
+| Field | Type | Required | Validation / Bounds | Writer | Description |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `commandId` | `string` | Yes | Non-empty unique ID (e.g., UUID v4) | Owner | Idempotency key; ESP32 ignores duplicate IDs. |
+| `type` | `string` (enum) | Yes | `"MANUAL_WATER"` | Owner | Command discriminator. |
+| `createdAt` | `integer` | Yes | Epoch ms via `ServerValue.timestamp` | Owner | Server creation time; ESP32 expires commands older than **30 seconds**. |
+
 #### 3.5.2 `/devices/{deviceId}/commands/silenceAlarm`
 
 | Field | Type | Required | Validation / Bounds | Writer | Description |
@@ -186,6 +195,7 @@ Server-only metadata managed exclusively via the Firebase Admin SDK inside Cloud
 | `telemetry/waterState` | `"OK"`, `"LOW"`, `"REFILLING"`, `"FAULT"` | Clients should map unrecognized values to an `unknown` fallback rather than crashing. |
 | `commands/manualFeed/type` | `"MANUAL_FEED"` | Fixed value for manual feed commands. |
 | `commands/silenceAlarm/type` | `"SILENCE_ALARM"` | Fixed value for alarm silence commands. |
+| `commands/manualWater/type` | `"MANUAL_WATER"` | Fixed value for manual water refill commands. |
 | `reported_state/lastCommand/status` | `"EXECUTED"`, `"EXPIRED"` | Written by ESP32 only. |
 | `logs/{logId}/type` | `"FEED_SCHEDULED"`, `"FEED_MANUAL"`, `"WATER_REFILLED"`, `"ALERT_TILT"`, `"ALERT_LOW_FOOD"`, `"ALERT_VALVE_TIMEOUT"` | Clients should map unrecognized values to an `unknown` fallback for forward compatibility. |
 | `alert_cooldowns/{deviceId}/{alertType}` | `"LOW_FOOD"`, `"TILT"`, `"WATER_FAULT"` | Internal Cloud Functions keys (Admin SDK only). |
@@ -216,8 +226,10 @@ Server-only metadata managed exclusively via the Firebase Admin SDK inside Cloud
    - If `ageSec > 30`: discards the command without actuating hardware and writes `reported_state/lastCommand = { commandId, status: "EXPIRED" }`.
    - If `ageSec <= 30`:
      - **`MANUAL_FEED`**: acquires the Actuator Mutex (`reported_state/motorBusy = true`), runs `portionSteps` on the stepper, logs a `FEED_MANUAL` entry under `logs/`, clears `motorBusy = false`, and writes `reported_state/lastCommand = { commandId, status: "EXECUTED" }`.
+     - **`MANUAL_WATER`**: if `telemetry/waterState == "LOW"`, runs the same refill routine as §5.4 (mutex, `REFILLING`, valve, 15 s safety timer) **regardless of `autoWaterEnabled`**. On success sets `waterState = "OK"` and logs `WATER_REFILLED`; on timeout sets `waterState = "FAULT"` and logs `ALERT_VALVE_TIMEOUT`. If the bowl is not `LOW` (or is in `FAULT`), the valve stays closed. In every case write `reported_state/lastCommand = { commandId, status: "EXECUTED" }` **after** the final `waterState`, since the app reads `waterState` to tell success from timeout.
      - **`SILENCE_ALARM`**: turns off the 5V buzzer, sets `telemetry/buzzerActive = false`, and writes `reported_state/lastCommand = { commandId, status: "EXECUTED" }`.
-3. For `MANUAL_FEED`, Flutter locks the **Feed Now** button while pending, offline, or `motorBusy == true`, and unlocks upon receiving matching `lastCommand.commandId` (`EXECUTED` / `EXPIRED`) or a **35-second** UI failsafe timeout.
+3. `MANUAL_FEED` and `MANUAL_WATER` share `reported_state/lastCommand`, so Flutter never has both in flight. **Dispense water** is enabled only while online, `waterState == "LOW"`, and `motorBusy == false`.
+4. For `MANUAL_FEED`, Flutter locks the **Feed Now** button while pending, offline, or `motorBusy == true`, and unlocks upon receiving matching `lastCommand.commandId` (`EXECUTED` / `EXPIRED`) or a **35-second** UI failsafe timeout.
 
 ### 5.4 Water Refill Timeout (`FAULT`) & Two-Step Recovery
 1. When `autoWaterEnabled == true` and bowl water reads `LOW`, the ESP32 acquires the Actuator Mutex (`motorBusy = true`), sets `waterState = "REFILLING"`, opens the SG90 valve, and starts a hard **15-second safety timer**.
@@ -254,7 +266,7 @@ Each alert function fires only on a **state edge transition** AND when outside t
      ```
    - Sync the DS3231 RTC against NTP upon Wi-Fi connection/reconnection so clock skew stays well below the 30-second command window.
 3. **30-Second Command Expiry & Idempotency:**
-   - Track `lastExecutedCommandId` (per command channel or a small ring buffer in RAM/NVS) so stream reconnects never re-run an already handled `MANUAL_FEED` or `SILENCE_ALARM`.
+   - Track `lastExecutedCommandId` (per command channel or a small ring buffer in RAM/NVS) so stream reconnects never re-run an already handled `MANUAL_FEED`, `MANUAL_WATER` or `SILENCE_ALARM`.
    - Never execute a command older than 30 seconds; always report `{ commandId, status: "EXPIRED" }` under `reported_state/lastCommand`.
 4. **Actuator Mutex (`reported_state/motorBusy`):**
    - The 28BYJ-48 stepper motor and SG90 servo motor share the 5V power rail and must **never** run concurrently.

@@ -27,6 +27,9 @@ class _FakeCommandRepository implements CommandRepository {
   }
 
   @override
+  Future<String> sendManualWater(String deviceId) async => 'water-1';
+
+  @override
   Future<String> sendSilenceAlarm(String deviceId) async {
     silenceCalls++;
     _counter++;
