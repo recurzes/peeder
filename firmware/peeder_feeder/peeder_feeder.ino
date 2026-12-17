@@ -35,6 +35,7 @@ int closedAngle                    = 0;   // Default 0 deg home position (adjust
 const int OPEN_ANGLE               = 100; // Opening angle fixed at 100 degrees
 const unsigned long DISPENSE_OPEN_MS = 800; // Duration gate stays open per portion
 
+<<<<<<< Updated upstream
 // --- Water Valve (28BYJ-48) & Sensor Calibration (inverted: higher = dry) ---
 const int STEPS_PER_REV   = 2048;
 const int MOTOR_SPEED_RPM = 12;
@@ -45,6 +46,12 @@ const unsigned long MAX_REFILL_MS = 30000; // Close and go to FAULT if the bowl 
 const int WATER_CONFIRM_REQ       = 3;     // Consecutive reads, to ignore ripples
 // Pin order (IN1, IN3, IN2, IN4) is required for the 28BYJ-48 to reverse cleanly
 Stepper valveStepper(STEPS_PER_REV, IN1_PIN, IN3_PIN, IN2_PIN, IN4_PIN);
+=======
+// --- Water Level Sensor Calibration (normal: lower = dry, higher = wet). Status only, the valve is not driven. ---
+int lowestLevelAdc        = 200;  // Dry (<= 200) -> LOW
+int maximumLevelAdc       = 450;  // Wet (>= 450) -> back to OK; in between holds the current state
+const int WATER_CONFIRM_REQ = 3;  // Consecutive reads, to ignore ripples
+>>>>>>> Stashed changes
 
 // --- App contract (docs/rtdb-contract.md) ---
 const int STEPS_PER_PORTION            = 2048;  // portionSteps / 2048 = gate openings (1-5)
@@ -263,14 +270,15 @@ void closeValve() {
 
 int readWaterAdc() {
   long sum = 0;
-  const int SAMPLES = 15;
+  const int SAMPLES = 40;
   for (int i = 0; i < SAMPLES; i++) {
     sum += analogRead(WATER_SENSOR_PIN);
-    delay(5);
+    delay(2); // ~80 ms total window cancels AC/USB ripple
   }
   return (int)(sum / SAMPLES);
 }
 
+<<<<<<< Updated upstream
 // Fills until soaked. A timeout or a serial 'C' ends in FAULT, which blocks auto refill until it is resumed.
 // Blocks on purpose: this is the actuator mutex, so no feed can start while the valve is open.
 // shortcut: a TLS reconnect inside app.loop() can delay the close, move this to its own task if the bowl overflows
@@ -310,6 +318,14 @@ void checkWater() {
   if (waterIs("FAULT")) return;
   bool low = waterIs("LOW");
   bool crossed = low ? waterAdc <= maximumLevelAdc : waterAdc >= lowestLevelAdc;
+=======
+// Two-point latch: LOW at <= lowestLevelAdc, back to OK at >= maximumLevelAdc.
+// Inclusive, so an 'L' calibration on a dry sensor reading 0 can still trigger LOW.
+void checkWater() {
+  waterAdc = readWaterAdc();
+  bool low = strcmp(waterState, "LOW") == 0;
+  bool crossed = low ? waterAdc >= maximumLevelAdc : waterAdc <= lowestLevelAdc;
+>>>>>>> Stashed changes
   waterConfirmCount = crossed ? waterConfirmCount + 1 : 0;
   if (waterConfirmCount >= WATER_CONFIRM_REQ) {
     waterState = low ? "OK" : "LOW";
@@ -476,8 +492,13 @@ void printStatus() {
   } else {
     Serial.println("STATUS: OK");
   }
+<<<<<<< Updated upstream
   Serial.printf("Water ADC: %d | Low >= %d | Full <= %d | State: %s | Auto refill: %s\n",
                 waterAdc, lowestLevelAdc, maximumLevelAdc, waterState, autoWaterEnabled ? "on" : "off");
+=======
+  Serial.printf("Water ADC: %d | Low <= %d | Full >= %d | State: %s\n",
+                waterAdc, lowestLevelAdc, maximumLevelAdc, waterState);
+>>>>>>> Stashed changes
 }
 
 void loadNvs() {
@@ -540,8 +561,12 @@ void setup() {
   loadNvs();
   pinMode(WATER_SENSOR_PIN, INPUT);
   analogReadResolution(12);
+<<<<<<< Updated upstream
   valveStepper.setSpeed(MOTOR_SPEED_RPM);
   closeValve(); // no-op unless power was lost while the valve was open
+=======
+  analogSetPinAttenuation(WATER_SENSOR_PIN, ADC_11db); // full 0-3.3 V range
+>>>>>>> Stashed changes
   Serial.println("\n=== PEEDER FEEDER (16.0 cm Container | < 3.0 cm Low Threshold) ===");
   Serial.printf("Device: %s | Saved slots: %d | Portion: %d\n", DEVICE_ID, slotCount, portionCount());
   Serial.println("Food:  'T' = Test Dispense | 'S' = Status | 'C0'-'C90' = Set Closed Angle | '+' / '-' = Nudge 2 deg");
