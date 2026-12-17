@@ -112,8 +112,12 @@ class FeedNowController extends Notifier<FeedNowState> {
 
   // Both commands report through the single `reported_state/lastCommand`
   // slot, so only one may be in flight.
+  // The feeder refuses to dispense when food is low but still reports
+  // EXECUTED, so the app must not send it at all.
   @protected
-  bool get canSend => !ref.read(dispenseWaterControllerProvider).isPending;
+  bool get canSend =>
+      !ref.read(dispenseWaterControllerProvider).isPending &&
+      ref.read(telemetryProvider).asData?.value?.isLowFood != true;
 
   @protected
   String get successMessage => 'Meal dispensed!';

@@ -1,10 +1,12 @@
-// Peeder ESP32 feeder firmware (food + water).
+// Peeder ESP32 feeder firmware (food + water level).
 // Talks to the app through Firebase RTDB as specified in docs/rtdb-contract.md.
 // Copy secrets.example.h to secrets.h and fill it in before flashing.
 
 #define ENABLE_USER_AUTH
 #define ENABLE_DATABASE
-#define ARDUINOJSON_USE_LONG_LONG 1 // RTDB timestamps are epoch ms and overflow 32 bits
+// RTDB timestamps are epoch ms and overflow 32 bits.
+// Comment must stay off the #define line: ArduinoJson token-pastes this value into its namespace name.
+#define ARDUINOJSON_USE_LONG_LONG 1
 
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
@@ -12,7 +14,6 @@
 #include <ArduinoJson.h>
 #include <Preferences.h>
 #include <ESP32Servo.h>
-#include <Stepper.h>
 #include <time.h>
 #include "secrets.h"
 
@@ -21,10 +22,6 @@ const int TRIG_PIN  = 32;
 const int ECHO_PIN  = 35;
 const int SERVO_PIN = 18;
 const int WATER_SENSOR_PIN = 34;
-const int IN1_PIN = 26;
-const int IN2_PIN = 25;
-const int IN3_PIN = 33;
-const int IN4_PIN = 27;
 
 // --- Hopper Calibration ---
 const float CONTAINER_HEIGHT_CM   = 16.0f; // Distance from sensor face to empty floor (16.0 cm)
@@ -35,23 +32,10 @@ int closedAngle                    = 0;   // Default 0 deg home position (adjust
 const int OPEN_ANGLE               = 100; // Opening angle fixed at 100 degrees
 const unsigned long DISPENSE_OPEN_MS = 800; // Duration gate stays open per portion
 
-<<<<<<< Updated upstream
-// --- Water Valve (28BYJ-48) & Sensor Calibration (inverted: higher = dry) ---
-const int STEPS_PER_REV   = 2048;
-const int MOTOR_SPEED_RPM = 12;
-int travelSteps           = 512;  // Steps between CLOSED and OPEN
-int lowestLevelAdc        = 380;  // Dry (>= 380)    -> LOW, open valve
-int maximumLevelAdc       = 220;  // Soaked (<= 220) -> OK, close valve
-const unsigned long MAX_REFILL_MS = 30000; // Close and go to FAULT if the bowl is not full by then
-const int WATER_CONFIRM_REQ       = 3;     // Consecutive reads, to ignore ripples
-// Pin order (IN1, IN3, IN2, IN4) is required for the 28BYJ-48 to reverse cleanly
-Stepper valveStepper(STEPS_PER_REV, IN1_PIN, IN3_PIN, IN2_PIN, IN4_PIN);
-=======
 // --- Water Level Sensor Calibration (normal: lower = dry, higher = wet). Status only, the valve is not driven. ---
 int lowestLevelAdc        = 200;  // Dry (<= 200) -> LOW
 int maximumLevelAdc       = 450;  // Wet (>= 450) -> back to OK; in between holds the current state
 const int WATER_CONFIRM_REQ = 3;  // Consecutive reads, to ignore ripples
->>>>>>> Stashed changes
 
 // --- App contract (docs/rtdb-contract.md) ---
 const int STEPS_PER_PORTION            = 2048;  // portionSteps / 2048 = gate openings (1-5)
@@ -76,8 +60,6 @@ float lastFoodLeftCm         = 0.0f;
 int waterAdc             = 0;
 const char *waterState   = "OK";
 int waterConfirmCount    = 0;
-bool autoWaterEnabled    = false;
-bool faultResetArmed     = false;
 
 struct Slot { uint8_t hour; uint8_t minute; bool enabled; };
 Slot slots[MAX_SLOTS];
@@ -88,7 +70,7 @@ uint32_t lastTriggeredMinute = 0; // minutes since epoch, so a slot never double
 struct Channel { const char *key; const char *type; String lastId; };
 Channel channels[] = {
   {"manualFeed", "MANUAL_FEED", ""},
-  {"manualWater", "MANUAL_WATER", ""},
+  {"manualWater", "MANUAL_WATER", ""},    // level sensor only: acknowledged only
   {"silenceAlarm", "SILENCE_ALARM", ""},   // no buzzer hardware: acknowledged only
 };
 
@@ -244,30 +226,7 @@ void dispensePortion() {
   waitMs(600); // Allow mechanical vibration and power rail to settle
 }
 
-// --- water control ---
-bool waterIs(const char *s) { return strcmp(waterState, s) == 0; }
-
-void moveValve(int steps) {
-  valveStepper.step(steps);
-  digitalWrite(IN1_PIN, LOW);
-  digitalWrite(IN2_PIN, LOW);
-  digitalWrite(IN3_PIN, LOW);
-  digitalWrite(IN4_PIN, LOW);
-}
-
-// The open travel is saved first, so a reboot mid-refill knows to close the valve and by how much.
-void openValve() {
-  prefs.putInt("valveOpen", travelSteps);
-  moveValve(travelSteps);
-}
-
-void closeValve() {
-  int steps = prefs.getInt("valveOpen", 0);
-  if (steps == 0) return;
-  moveValve(-steps);
-  prefs.remove("valveOpen");
-}
-
+// --- water level ---
 int readWaterAdc() {
   long sum = 0;
   const int SAMPLES = 40;
@@ -278,78 +237,20 @@ int readWaterAdc() {
   return (int)(sum / SAMPLES);
 }
 
-<<<<<<< Updated upstream
-// Fills until soaked. A timeout or a serial 'C' ends in FAULT, which blocks auto refill until it is resumed.
-// Blocks on purpose: this is the actuator mutex, so no feed can start while the valve is open.
-// shortcut: a TLS reconnect inside app.loop() can delay the close, move this to its own task if the bowl overflows
-void refillBowl() {
-  Serial.printf(">> REFILL: Opening valve (%d steps)...\n", travelSteps);
-  setMotorBusy(true);
-  waterState = "REFILLING";
-  publishTelemetry();
-  openValve();
-
-  unsigned long start = millis();
-  int fullReads = 0;
-  bool full = false;
-  while (millis() - start < MAX_REFILL_MS) {
-    waitMs(200);
-    waterAdc = readWaterAdc();
-    fullReads = waterAdc <= maximumLevelAdc ? fullReads + 1 : 0;
-    if (fullReads >= WATER_CONFIRM_REQ) { full = true; break; }
-    if (Serial.available() > 0 && toupper(Serial.read()) == 'C') break;
-  }
-  closeValve();
-
-  waterState = full ? "OK" : "FAULT";
-  waterConfirmCount = 0;
-  faultResetArmed = false;
-  prefs.putBool("fault", !full);
-  Serial.printf(">> REFILL: Valve closed, water %s\n", waterState);
-  if (full) writeLog("WATER_REFILLED", "Water bowl refilled");
-  else writeLog("ALERT_VALVE_TIMEOUT", "Water refill did not finish - check the reservoir");
-  publishTelemetry(); // before motorBusy/lastCommand, the app reads waterState when those arrive
-  setMotorBusy(false);
-}
-
-// Two-point latch: LOW at >= lowestLevelAdc, back to OK at <= maximumLevelAdc.
-void checkWater() {
-  waterAdc = readWaterAdc();
-  if (waterIs("FAULT")) return;
-  bool low = waterIs("LOW");
-  bool crossed = low ? waterAdc <= maximumLevelAdc : waterAdc >= lowestLevelAdc;
-=======
 // Two-point latch: LOW at <= lowestLevelAdc, back to OK at >= maximumLevelAdc.
 // Inclusive, so an 'L' calibration on a dry sensor reading 0 can still trigger LOW.
 void checkWater() {
   waterAdc = readWaterAdc();
   bool low = strcmp(waterState, "LOW") == 0;
   bool crossed = low ? waterAdc >= maximumLevelAdc : waterAdc <= lowestLevelAdc;
->>>>>>> Stashed changes
   waterConfirmCount = crossed ? waterConfirmCount + 1 : 0;
   if (waterConfirmCount >= WATER_CONFIRM_REQ) {
     waterState = low ? "OK" : "LOW";
     waterConfirmCount = 0;
     forceTelemetry = true;
   }
-  if (waterIs("LOW") && autoWaterEnabled) refillBowl();
 }
-
-// FAULT clears only on the app's off -> on handshake (contract 5.4).
-void applyAutoWater(bool enabled) {
-  autoWaterEnabled = enabled;
-  prefs.putBool("autoWater", enabled);
-  if (!waterIs("FAULT")) return;
-  if (!enabled) {
-    faultResetArmed = true;
-  } else if (faultResetArmed) {
-    faultResetArmed = false;
-    waterState = "OK";
-    prefs.putBool("fault", false);
-    forceTelemetry = true;
-  }
-}
-// --- end water control ---
+// --- end water level ---
 
 bool canDispense() { return sensorOk && !isLowFoodLocked; }
 
@@ -382,7 +283,7 @@ void applyConfig(const String &json) {
 
   Slot parsed[MAX_SLOTS];
   int n = 0;
-  bool ok = updatedAt > 0 && steps >= 2048 && steps <= 10240 && doc["autoWaterEnabled"].is<bool>();
+  bool ok = updatedAt > 0 && steps >= 2048 && steps <= 10240;
   // RTDB may return the schedules array as a JSON array (with null gaps) or a map with "0","1",... keys.
   auto addSlot = [&](JsonVariant s) {
     if (s.isNull()) return;
@@ -408,7 +309,6 @@ void applyConfig(const String &json) {
   prefs.putBytes("slots", slots, sizeof(Slot) * n);
   prefs.putUChar("slotCount", slotCount);
   prefs.putInt("portion", portionSteps);
-  applyAutoWater(doc["autoWaterEnabled"].as<bool>());
 
   JsonDocument ack;
   ack["configSyncedAt"] = updatedAt;
@@ -439,9 +339,6 @@ void handleCommands(const String &json) {
     if (strcmp(ch.type, "MANUAL_FEED") == 0) {
       Serial.println("\n[CMD] Manual feed from app...");
       runFeed("FEED_MANUAL", "Manual feed"); // contract has no BLOCKED status, so a lockout still reports EXECUTED
-    } else if (strcmp(ch.type, "MANUAL_WATER") == 0 && waterIs("LOW")) {
-      Serial.println("\n[CMD] Manual refill from app...");
-      refillBowl();
     }
     reportCommand(id, "EXECUTED"); // after the log, so the app sees the final state
   }
@@ -492,13 +389,8 @@ void printStatus() {
   } else {
     Serial.println("STATUS: OK");
   }
-<<<<<<< Updated upstream
-  Serial.printf("Water ADC: %d | Low >= %d | Full <= %d | State: %s | Auto refill: %s\n",
-                waterAdc, lowestLevelAdc, maximumLevelAdc, waterState, autoWaterEnabled ? "on" : "off");
-=======
   Serial.printf("Water ADC: %d | Low <= %d | Full >= %d | State: %s\n",
                 waterAdc, lowestLevelAdc, maximumLevelAdc, waterState);
->>>>>>> Stashed changes
 }
 
 void loadNvs() {
@@ -509,8 +401,6 @@ void loadNvs() {
   portionSteps = prefs.getInt("portion", STEPS_PER_PORTION);
   lastTriggeredMinute = prefs.getULong("lastMin", 0);
   for (Channel &ch : channels) ch.lastId = prefs.getString(ch.key, "");
-  autoWaterEnabled = prefs.getBool("autoWater", false);
-  if (prefs.getBool("fault", false)) waterState = "FAULT";
 }
 
 void connectCloud() {
@@ -561,16 +451,11 @@ void setup() {
   loadNvs();
   pinMode(WATER_SENSOR_PIN, INPUT);
   analogReadResolution(12);
-<<<<<<< Updated upstream
-  valveStepper.setSpeed(MOTOR_SPEED_RPM);
-  closeValve(); // no-op unless power was lost while the valve was open
-=======
   analogSetPinAttenuation(WATER_SENSOR_PIN, ADC_11db); // full 0-3.3 V range
->>>>>>> Stashed changes
   Serial.println("\n=== PEEDER FEEDER (16.0 cm Container | < 3.0 cm Low Threshold) ===");
   Serial.printf("Device: %s | Saved slots: %d | Portion: %d\n", DEVICE_ID, slotCount, portionCount());
   Serial.println("Food:  'T' = Test Dispense | 'S' = Status | 'C0'-'C90' = Set Closed Angle | '+' / '-' = Nudge 2 deg");
-  Serial.println("Water: 'O' = Refill | 'C' = Close/Stop | 'L' = Set Dry | 'M' = Set Soaked | 'W+' / 'W-' = Valve travel");
+  Serial.println("Water: 'L' = Set Dry | 'M' = Set Soaked");
   connectCloud();
 }
 
@@ -590,19 +475,12 @@ void loop() {
       else Serial.println(">> BLOCKED: STATUS: LOW or SENSOR ERROR (Cannot dispense)");
     } else if (input == "S") {
       lastStatusMs = 0; // Force immediate status print
-    } else if (input == "O") {
-      refillBowl();
-    } else if (input == "C") {
-      closeValve();
     } else if (input == "L") {
       lowestLevelAdc = waterAdc;
       Serial.printf(">> LOWEST (Dry) = %d\n", lowestLevelAdc);
     } else if (input == "M") {
       maximumLevelAdc = waterAdc;
       Serial.printf(">> MAXIMUM (Soaked) = %d\n", maximumLevelAdc);
-    } else if (input == "W+" || input == "W-") {
-      travelSteps = constrain(travelSteps + (input == "W+" ? 64 : -64), 64, 2048);
-      Serial.printf(">> Travel steps = %d\n", travelSteps);
     } else if (input == "+") {
       newAngle = closedAngle + 2;
     } else if (input == "-") {

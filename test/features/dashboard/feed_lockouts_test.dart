@@ -138,6 +138,34 @@ void main() {
       expect(commands.sentDeviceIds, isEmpty);
     });
 
+    testWidgets('low food lockout disables button and blocks sendManualFeed', (
+      WidgetTester tester,
+    ) async {
+      final commands = _FakeCommandRepository();
+
+      await tester.pumpWidget(
+        _wrapDashboard(
+          commandRepository: commands,
+          telemetryStream: Stream<Telemetry?>.value(
+            onlineTelemetry.copyWith(foodLevelPct: 0),
+          ),
+          reportedStateStream: Stream<ReportedState?>.value(
+            const ReportedState(configSyncedAt: 1734150000000),
+          ),
+          fixedNowMs: nowMs,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Food is low. Refill the hopper to feed.'),
+        200,
+      );
+      await tester.tap(find.text('Feed now'), warnIfMissed: false);
+      await tester.pump();
+      expect(commands.sentDeviceIds, isEmpty);
+    });
+
     testWidgets(
       'pending state blocks double-taps, waits for motorBusy=false, and unlocks on EXECUTED',
       (WidgetTester tester) async {

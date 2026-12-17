@@ -24,6 +24,9 @@ class FeedNowButton extends ConsumerWidget {
     final waterPending = ref.watch(
       dispenseWaterControllerProvider.select((s) => s.isPending),
     );
+    final isLowFood = ref.watch(
+      telemetryProvider.select((t) => t.asData?.value?.isLowFood == true),
+    );
 
     ref.listen<FeedNowState>(feedNowControllerProvider, (previous, next) {
       if (next.feedbackVersion != previous?.feedbackVersion &&
@@ -111,6 +114,14 @@ class FeedNowButton extends ConsumerWidget {
       );
       caption = 'Hang tight, the feeder is turning';
       captionColor = statusColors.textMuted;
+    } else if (isLowFood) {
+      button = const PeederPrimaryButton(
+        label: 'Feed now',
+        icon: Icons.pets_rounded,
+        onPressed: null,
+      );
+      caption = 'Food is low. Refill the hopper to feed.';
+      captionColor = statusColors.warning;
     } else {
       button = PeederPrimaryButton(
         label: 'Feed now',
